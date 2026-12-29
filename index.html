@@ -409,7 +409,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.38';
+const APP_VERSION = '1.9.39';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -1217,8 +1217,20 @@ function monthData(bid, ym){
   const sal = num(rec.salaries) + ex.sal;
   const exp = ex.exp;
   const override = isBlank(rec.netOverride) ? null : num(rec.netOverride);
-  const net = override === null ? (total - comm - sal - exp) : override;
-  const totalOut = override === null ? total : (net + comm + sal + exp);
+  /* معادلته: صافي الفائدة = كاش + المحافظ + العملاء − الموردين − رأس المال.
+     للشهر: الفرق بين آخر يوم في الشهر واليوم اللي قبله. مافيش أي خصم إضافي. */
+  let formula = total;
+  try{
+    const ks = Object.keys(ser).sort();
+    const inM = ks.filter(k=>k.slice(0,7)===ym);
+    if(inM.length){
+      const lastD = inM[inM.length-1];
+      const beforeD = ks.filter(k=>k.slice(0,7)!==ym && k<ym).pop();
+      formula = ser[lastD].assets - (beforeD ? ser[beforeD].assets : num(b.capital));
+    }
+  }catch(e){ formula = total; }
+  const net = override === null ? formula : override;
+  const totalOut = override === null ? formula : (net + comm + sal + exp);
   return { manual:false, total:totalOut, computed:total, net, sal, comm, exp, commCalc, end: num(b.capital) + totalOut, sim, count:cnt, override,
            vExp:vx.exp, vSal:vx.sal, vComm:vx.comm };
 }
