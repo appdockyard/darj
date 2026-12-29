@@ -63,6 +63,10 @@ main{padding:12px 12px 8px;max-width:760px;margin:0 auto}
 .chead h2{margin:0;font-size:14px;font-weight:700;color:var(--amber-ink);flex:1}
 .chead .hint{font-size:11.5px;color:var(--amber-ink);opacity:.8;font-weight:400}
 .cbody{padding:10px 12px}
+.chead .jamt{font-size:12px;color:var(--amber-ink);font-weight:400;display:inline-flex;align-items:center;gap:4px}
+.chead .jamt b{font-size:13px;font-weight:700}
+.chead .arw{color:var(--amber-ink);opacity:.75;font-size:15px;transition:transform .16s}
+details.card[open] > summary.chead .arw{transform:rotate(-90deg)}
 .cbody.flush{padding:0}
 .hintline{font-size:12.5px;color:var(--muted);padding:8px 13px 0;line-height:1.6}
 /* table */
@@ -407,7 +411,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.18';
+const APP_VERSION = '1.9.19';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -596,7 +600,7 @@ function migrateVouchers(st){
   return n;
 }
 let S = null;
-/* 1.9.18: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
+/* 1.9.19: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
 function migrateSharedSign(st){
   if((st.v||0) >= 6) return false;
   ST_FOR_BRANCH = st;
@@ -1101,7 +1105,7 @@ function reportText(b, day, r){
 }
 
 /* ===================== واجهة ===================== */
-const ui = { sheet:null, listTab:'cust', tab:'day', bid:null, date:todayISO(), year:new Date().getFullYear(), openMonth:null, acc:null, pinOk:false, pinCb:null, pinEl:null };
+const ui = { sheet:null, listTab:'cust', tab:'day', bid:null, date:todayISO(), year:new Date().getFullYear(), openMonth:null, acc:null, pinOk:false, pinCb:null, pinEl:null, joOpen:false };
 const $ = s => document.querySelector(s);
 const byId = id => document.getElementById(id);
 
@@ -1708,8 +1712,10 @@ function renderDay(){
 
   const jst = joState(ui.bid);
   const joCard = `
-  <div class="card">
-    <div class="chead"><h2>بطاقات جو</h2><span class="hint">آجل على المورد جو</span></div>
+  <details class="card" id="jocard"${ui.joOpen?' open':''}>
+    <summary class="chead" style="list-style:none"><h2>بطاقات جو</h2>
+      <span class="jamt">آجل على المورد جو <b>${fmt(jst.debt)}</b></span>
+      <span class="arw">‹</span></summary>
     <div class="cbody">
       ${JO_TYPES.map(tp=>`<div class="resrow"><span>${JO_NAME[tp]}</span><b>${fmt(jst.qty[tp])} بطاقة</b></div>`).join('')}
       <div class="resrow"><span>مستحق لجو</span><b>${fmt(jst.debt)}</b></div>
@@ -1719,7 +1725,7 @@ function renderDay(){
         <button class="btn pri" data-act="josell" style="flex:1" ${dis}>بيع</button>
       </div>
     </div>
-  </div>`;
+  </details>`;
 
   byId('view').innerHTML = head + walletCard + joCard + cashCard + simCard
     + moveCard('cust') + moveCard('supp') + sharedCard + resultCard;
@@ -2142,6 +2148,7 @@ document.addEventListener('click', ev=>{
     if(isBuy){ row.cost = price; S.jo.buys.push(row); }
     else { row.price = price; S.jo.sells.push(row); }
     getDay(ui.bid, ui.date, true);
+    ui.joOpen = true;
     saveState(); ui.sheet=null; renderSheet(); renderAll();
     return toast(isBuy?'اتسجل الشراء آجل على جو':'اتسجل البيع');
   }
