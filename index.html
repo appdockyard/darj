@@ -354,8 +354,6 @@ input[type=date]{font-family:inherit}
     </svg>
     <div class="htxt"><b>درج الشحن</b>
       <label class="dchip"><span id="hsub">—</span><input type="date" id="dateInput" class="dateover"></label>
-      <button class="hlog" data-act="openlog" title="السجل">
-        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
     </div>
     </div>
     <div class="branches" id="branches"></div>
@@ -383,7 +381,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.14';
+const APP_VERSION = '1.9.15';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -571,7 +569,7 @@ function migrateVouchers(st){
   return n;
 }
 let S = null;
-/* 1.9.14: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
+/* 1.9.15: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
 function migrateSharedSign(st){
   if((st.v||0) >= 6) return false;
   ST_FOR_BRANCH = st;
@@ -2164,17 +2162,6 @@ async function checkUpdate(manual){
     lastTap = now;
   }, {passive:false});
 })();
-/* الضغط على أيقونة التطبيق أو العنوان أو التاريخ يفتح التقويم، وأزرار الفروع بتغيّر الفرع بس */
-document.addEventListener('click', e=>{
-  const left = e.target.closest && e.target.closest('#hleft');
-  if(!left) return;
-  if(e.target.closest('.dchip')) return;
-  const di = byId('dateInput');
-  if(!di) return;
-  e.preventDefault();
-  try{ if(di.showPicker) di.showPicker(); else di.click(); }catch(err){ di.click(); }
-});
-
 /* الكيبورد يفضل مفتوح بعد أول خانة، ويتقفل بس من زر الإغلاق */
 let kbClosed = false, lastInput = null, lastSel = null;
 function selOf(el){
