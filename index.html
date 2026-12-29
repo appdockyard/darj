@@ -266,8 +266,16 @@ nav#tabs button.on{color:var(--brand);font-weight:700}
 /* counters */
 .sub{font-size:12.5px;color:var(--muted);margin-bottom:7px}
 tr.simrow th,tr.simrow td{background:var(--bg);padding:4px 3px;border-bottom:1px solid var(--line)}
-.dchip{position:relative;display:inline-block;font-size:12px;color:var(--muted)}
-.dchip .dateover{position:absolute;inset:0;opacity:0;width:100%;height:100%;border:0;background:transparent;z-index:1}
+.htxt .dchip,.dchip{display:inline-block;width:auto;white-space:nowrap;font-size:12px;color:var(--muted);
+  padding:2px 6px;margin-inline-start:-6px;border-radius:8px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.dchip:active{background:rgba(0,0,0,.06)}
+.dchip svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;flex:0 0 auto}
+.dstrip{display:none;align-items:center;gap:8px;padding:6px 10px 7px;border-top:1px solid var(--line)}
+.dstrip.on{display:flex}
+.dstrip .nav{width:40px;height:30px;border:1px solid var(--line);background:var(--card);color:var(--ink);
+  border-radius:9px;font-size:17px;line-height:1;padding:0;font-family:inherit}
+.dstrip .dsp{flex:1;height:30px;border:0;background:transparent;color:var(--ink);font:inherit;
+  font-size:13px;font-weight:600;padding:0}
 .hlog{width:24px;height:22px;border:1px solid var(--line);background:var(--bg);color:var(--muted);
   border-radius:7px;padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle}
 .hlog svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
@@ -353,10 +361,15 @@ input[type=date]{font-family:inherit}
       <circle cx="32.5" cy="13.5" r="4.2" fill="#e8c67a"/>
     </svg>
     <div class="htxt"><b>درج الشحن</b>
-      <label class="dchip"><span id="hsub">—</span><input type="date" id="dateInput" class="dateover"></label>
+      <span class="dchip" id="dateChip" data-act="toggledate"><span id="hsub">—</span></span>
     </div>
     </div>
     <div class="branches" id="branches"></div>
+  </div>
+  <div class="dstrip" id="dstrip">
+    <button class="nav" data-act="prevday" aria-label="اليوم السابق">‹</button>
+    <div class="dsp" id="dsp">—</div>
+    <button class="nav" data-act="nextday" aria-label="اليوم التالي">›</button>
   </div>
   <div class="upd" id="upd"><span id="updTxt">يوجد إصدار جديد</span><button id="updBtn">تحديث</button></div>
 </header>
@@ -381,7 +394,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.15';
+const APP_VERSION = '1.9.16';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -569,7 +582,7 @@ function migrateVouchers(st){
   return n;
 }
 let S = null;
-/* 1.9.15: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
+/* 1.9.16: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
 function migrateSharedSign(st){
   if((st.v||0) >= 6) return false;
   ST_FOR_BRANCH = st;
@@ -991,7 +1004,7 @@ function renderAll(){setHH();
   try{ syncShared(); }catch(e){}
   const b = branchById(ui.bid);
   byId('hsub').textContent = fmtDate(ui.date);
-  const di = byId('dateInput'); if(di) di.value = ui.date;
+  const _dsp=byId('dsp'); if(_dsp) _dsp.textContent = fmtDate(ui.date);
   byId('branches').innerHTML = S.branches.map(x=>{
     let pf = 0;
     try{ pf = monthProfitTo(x.id, ui.date); }catch(e){ pf = 0; }
@@ -1831,6 +1844,10 @@ const _tb = byId('themeBtn'); if(_tb) _tb.addEventListener('click', ()=>{
 });
 
 document.addEventListener('click', ev=>{
+  const st0 = byId('dstrip');
+  if(st0 && st0.classList.contains('on') && !ev.target.closest('#dstrip') && !ev.target.closest('#dateChip')){
+    st0.classList.remove('on'); setHH();
+  }
   const el = ev.target.closest('[data-act]'); if(!el) return;
   const act = el.dataset.act;
   const b = branchById(ui.bid);
@@ -1841,6 +1858,7 @@ document.addEventListener('click', ev=>{
   if(act==='year-'){ ui.year--; renderMonth(); return; }
   if(act==='year+'){ ui.year++; renderMonth(); return; }
   if(act==='open-day'){ ui.date = el.dataset.d; ui.tab='day'; renderAll(); window.scrollTo(0,0); return; }
+  if(act==='toggledate'){ const st=byId('dstrip'); st.classList.toggle('on'); setHH(); return; }
 
   const day = ()=> getDay(ui.bid, ui.date, true);
   const locked = ()=>{ const d=getDay(ui.bid,ui.date,false); return d && d.locked; };
@@ -2021,7 +2039,6 @@ document.addEventListener('focusout', ev=>{
 });
 document.addEventListener('change', ev=>{
   const el = ev.target;
-  if(el.id==='dateInput' && el.value){ ui.date = el.value; renderAll(); }
   if(el.id==='fileInput' && el.files && el.files[0]){
     const fr = new FileReader();
     fr.onload = ()=>{
