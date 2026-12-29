@@ -409,7 +409,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.26';
+const APP_VERSION = '1.9.27';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -640,6 +640,30 @@ function migrateJoOpening(st){
   st.jo.openingDone = true;
   return st;
 }
+/* نسخة 1.9.27: الأيام اللي اتعملت في النسخ القديمة كان الرصيد بيتحط فيها تلقائي = أول اليوم.
+   اليوم اللي مافيهوش أي حركة ولا كتابة من المستخدم بنمسح أرصدته المسبقة عشان يبقى فاضي زي الأيام الجديدة. */
+function migrateBlankCloses(st){
+  let changed = false;
+  const days = (st && st.days) || {};
+  Object.keys(days).forEach(k=>{
+    const d = days[k];
+    if(!d || !d.close) return;
+    if(!isBlank(d.ledgerRef)) return;            /* أيام الشيت المستوردة تفضل زي ما هي */
+    const anyTop = Object.keys(d.top||{}).some(w=>num(d.top[w])!==0);
+    const anySold = Object.keys(d.sold||{}).some(w=>num(d.sold[w])!==0);
+    const anySim = Object.keys(d.simC||{}).some(n=>num(d.simC[n])!==0) || Object.keys(d.simS||{}).some(n=>num(d.simS[n])!==0);
+    const anyMove = (d.daily||[]).length || (d.sadad||[]).length || (d.vouchers||[]).length ||
+                    num(d.cashAdj)!==0 || !isBlank(d.actual) || !isBlank(d.joPay) || !isBlank(d.swap);
+    if(anyTop || anySold || anySim || anyMove) return;   /* اليوم فيه حركة: مابنلمسوش */
+    const ws = Object.keys(d.close);
+    if(!ws.length) return;
+    const allPrefilled = ws.every(w=>Math.abs(num(d.close[w]) - num((d.open||{})[w])) < 0.005);
+    if(!allPrefilled) return;                     /* فيه رصيد مختلف = مكتوب بإيده */
+    d.close = {};
+    changed = true;
+  });
+  return changed;
+}
 function loadState(){
   const fresh = ()=>{ let st = seedImportDays(seedHistory(defaultState())); st.seedId = SEED_ID; try{ migrateJoOpening(st); }catch(e){} return st; };
   let raw = null;
@@ -668,6 +692,7 @@ function loadState(){
   }
   try{ migrateState(st); }catch(e){}
   try{ migrateSharedSign(st); }catch(e){}
+  try{ if(migrateBlankCloses(st)) localStorage.setItem(LS_KEY, JSON.stringify(st)); }catch(e){}
   try{ seedImportDays(st); }catch(e){}
   try{
     if(migrateVouchers(st) || migrateSharedSign(st)) localStorage.setItem(LS_KEY, JSON.stringify(st));
@@ -797,10 +822,11 @@ function calcDay(branch, day, ctx){
   const cost = {}, costEff = {}, sold = {};
   let openT=0, topT=0, closeT=0, costT=0, soldT=0;
   let closeEffT = 0, counted = (branch.wallets||[]).length > 0, costDispT = 0;
+  const cl = day.close || {};
   (branch.wallets||[]).forEach(w=>{
-    const o = num(day.open[w.id]), t = num(day.top[w.id]), c = num(day.close[w.id]);
-    if(isBlank(day.close[w.id])) counted = false;   /* اليوم مايتحسبش في الفايدة غير لما كل الأرصدة تتسجل */
-    const ce = isBlank(day.close[w.id]) ? o : c;   /* رصيد مش متسجل = زي الأول */
+    const o = num(day.open[w.id]), t = num(day.top[w.id]), c = num(cl[w.id]);
+    if(isBlank(cl[w.id])) counted = false;   /* اليوم مايتحسبش في الفايدة غير لما كل الأرصدة تتسجل */
+    const ce = isBlank(cl[w.id]) ? o : c;   /* رصيد مش متسجل = زي الأول */
     let cs = o + t - ce;      /* اللي بيدخل في الفايدة */
     let cd = o + t - c;       /* اللي بيتعرض في عمود التكلفة */
     /* محفظة يوزر سوا المشتركة في هواوى: الشحن فيها حركة رأس مال، مش تكلفة ولا ربح */
@@ -1646,7 +1672,6 @@ function renderDay(){
   const simNets = [];
   b.wallets.forEach(w=>(w.sims||[]).forEach(n=>{ if(simNets.indexOf(n)<0) simNets.push(n); }));
   const rows = b.wallets.map(w=>{
-    const isNo = num(d.close[w.id])===num(d.open[w.id]) && num(d.top[w.id])===0 && !isBlank(d.close[w.id]);
     const hasOpen = !isBlank(d.open[w.id]);
     const capVal = isBlank(d.ledgerRef) ? Math.abs(num(sw.typed)) : num(d.capMove);
     const xferRow = (isPhonesView && w.id==='p3') ? `<tr class="xferrow">
@@ -1660,7 +1685,6 @@ function renderDay(){
         <span class="nm">${esc(w.name)}</span>
         <div class="wbot">
           <span class="oichip ${hasOpen?'':'empty'}">أول <b>${isBlank(d.open[w.id])?'0':fmt(num(d.open[w.id]))}</b></span>
-          <button class="nochg ${isNo?'on':''}" data-act="nochg" data-w="${w.id}" ${dis}>بدون حركة</button>
         </div></div></th>
       <td><input class="n" data-k="top" data-w="${w.id}" autocomplete="off" value="${valIn(d.top[w.id])}" ${dis}></td>
       <td><input class="n" data-k="close" data-w="${w.id}" autocomplete="off" value="${valIn(d.close[w.id])}" ${dis}></td>
@@ -2346,20 +2370,6 @@ document.addEventListener('click', ev=>{
   const day = ()=> getDay(ui.bid, ui.date, true);
   const locked = ()=>{ const d=getDay(ui.bid,ui.date,false); return d && d.locked; };
 
-  if(act==='nochg'){
-    if(locked()) return;
-    const d = day(), w = el.dataset.w;
-    const isNo = num(d.close[w])===num(d.open[w]) && num(d.top[w])===0 && !isBlank(d.close[w]);
-    if(isNo){ delete d.close[w]; delete d.top[w]; }
-    else { d.close[w] = num(d.open[w]); d.top[w] = 0; }
-    saveState(); renderDay(); return;
-  }
-  if(act==='all-nochg'){
-    if(locked()) return;
-    const d = day();
-    b.wallets.forEach(w=>{ d.close[w.id] = num(d.open[w.id]); d.top[w.id] = 0; });
-    saveState(); renderDay(); toast('تم: كل المحافظ بدون حركة — عدّل اللي اتحرك'); return;
-  }
   if(act==='eq'){
     if(locked()) return;
     const d = day(), w = el.dataset.w;
