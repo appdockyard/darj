@@ -411,7 +411,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.19';
+const APP_VERSION = '1.9.20';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -600,7 +600,7 @@ function migrateVouchers(st){
   return n;
 }
 let S = null;
-/* 1.9.19: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
+/* 1.9.20: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
 function migrateSharedSign(st){
   if((st.v||0) >= 6) return false;
   ST_FOR_BRANCH = st;
@@ -619,8 +619,31 @@ function migrateSharedSign(st){
   st.v = 6;
   return true;
 }
+/* رصيد المورد «جو» اللي في بيانات الموردين بيتحول رصيد بداية في كارت بطاقات جو — مرة واحدة */
+function migrateJoOpening(st){
+  if(!st || !st.jo || st.jo.openingDone) return st;
+  if(!st.jo.opening || typeof st.jo.opening !== 'object') st.jo.opening = {};
+  ['phones','huawei'].forEach(function(bid){
+    var last = null;
+    Object.keys(st.days||{}).forEach(function(k){
+      var d = st.days[k];
+      if(!d || d.b!==bid) return;
+      var r = (d.supp||[]).find(function(x){ return x.l==='جو'; });
+      if(r && (!last || d.d > last.d)) last = { d:d.d, a:Number(r.a)||0 };
+    });
+    if(last) st.jo.opening[bid] = Math.round(last.a*100)/100;
+  });
+  Object.keys(st.days||{}).forEach(function(k){
+    var d = st.days[k];
+    if(!d) return;
+    if(d.supp) d.supp = d.supp.filter(function(r){ return r.l!=='جو'; });
+    if(d.adjS) delete d.adjS['جو'];
+  });
+  st.jo.openingDone = true;
+  return st;
+}
 function loadState(){
-  const fresh = ()=>{ const st = seedImportDays(seedHistory(defaultState())); st.seedId = SEED_ID; return st; };
+  const fresh = ()=>{ let st = seedImportDays(seedHistory(defaultState())); st.seedId = SEED_ID; try{ migrateJoOpening(st); }catch(e){} return st; };
   let raw = null;
   try{ raw = localStorage.getItem(LS_KEY); }catch(e){}
   if(!raw) return fresh();
@@ -635,6 +658,7 @@ function loadState(){
     if(st.settings.pinSalt == null) st.settings.pinSalt = '';
     if(!Array.isArray(st.expenses)) st.expenses = [];
     if(!st.jo || typeof st.jo !== 'object') st.jo = { buys:[], sells:[] };
+    migrateJoOpening(st);
     if(!Array.isArray(st.jo.buys)) st.jo.buys = [];
     if(!Array.isArray(st.jo.sells)) st.jo.sells = [];
     st.days = st.days || {}; st.months = st.months || {};
@@ -705,6 +729,20 @@ function carryFrom(bid, date){
     (prev.supp||[]).forEach(r=>supp.push({l:r.l,a:r.a}));
   } else {
     (b.wallets||[]).forEach(w=>{ open[w.id]=0; close[w.id]=0; });
+  }
+  /* يوزر سوا المشتركة: العرض المبدئي لليوم اللي لسه ما اتعملش لازم يوري نفس رقم الحساب
+     اللي syncShared بيكتبه أول ما اليوم يتعمل — من غير أي تغيير في المعادلات */
+  if(bid==='huawei'){
+    try{
+      const sw = sharedWallet();
+      if(sw){
+        const acctOf = (dt)=>{ const ph = S.days['phones|'+dt] || {}; return num(swapFor(dt).level) + num((ph.adjC||{})['هواوى']); };
+        const prevD = branchDays('huawei').filter(x=>x.d<date).pop();
+        const prevLvl = prevD ? acctOf(prevD.d) : acctOf(date);
+        open[sw.id]  = Math.round(-prevLvl*100)/100;
+        close[sw.id] = Math.round(-acctOf(date)*100)/100;
+      }
+    }catch(e){}
   }
   return {open, close, cust, supp};
 }
@@ -806,7 +844,7 @@ function buildSeries(bid){
   const days = branchDays(bid);
   const out = {};
   let ledger = null, prevCust = 0, prevSupp = 0, prevAssets = 0, first = true;
-  let joDebt = 0; const joQty = { '3':0, '6':0, '12':0 };
+  let joDebt = num((S.jo.opening||{})[bid]); const joQty = { '3':0, '6':0, '12':0 };
   const isPhones = (bid !== 'huawei');
   days.forEach(day=>{
     const sw = swapFor(day.d);
@@ -1013,7 +1051,8 @@ function joState(bid){
     if(bid && d.b!==bid) return;
     paid += num(d.joPay);
   });
-  return { qty, bought, sold, soldCost, paid, debt: bought - paid, profit: sold - soldCost };
+  const opening = num((S.jo.opening||{})[bid]);
+  return { qty, bought, sold, soldCost, paid, opening, debt: opening + bought - paid, profit: sold - soldCost };
 }
 
 /* ---------- الرقم السري ---------- */
@@ -1718,6 +1757,7 @@ function renderDay(){
       <span class="arw">‹</span></summary>
     <div class="cbody">
       ${JO_TYPES.map(tp=>`<div class="resrow"><span>${JO_NAME[tp]}</span><b>${fmt(jst.qty[tp])} بطاقة</b></div>`).join('')}
+      <div class="resrow"><span>رصيد أول</span><b>${fmt(jst.opening)}</b></div>
       <div class="resrow"><span>مستحق لجو</span><b>${fmt(jst.debt)}</b></div>
       <div class="resrow"><span>ربح البطاقات</span><b class="${clsFor(jst.profit)}">${fmt(jst.profit)}</b></div>
       <div class="lrow" style="gap:8px;margin-top:10px">
