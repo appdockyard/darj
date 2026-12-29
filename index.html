@@ -411,7 +411,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.21';
+const APP_VERSION = '1.9.22';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -600,7 +600,7 @@ function migrateVouchers(st){
   return n;
 }
 let S = null;
-/* 1.9.21: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
+/* 1.9.22: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
 function migrateSharedSign(st){
   if((st.v||0) >= 6) return false;
   ST_FOR_BRANCH = st;
@@ -1943,15 +1943,23 @@ function renderMonth(){
 }
 
 /* ---------- تقرير فائدة الشهر (PDF) ---------- */
+const SIM_ORDER = [['سوا','سوا'],['جوى','جوي'],['موبايلى','موبايلي'],['زين','زين'],['فريندى','فريندي'],
+                   ['فيرجن','فيرجن'],['ليبارا','ليبارا'],['سلام','سلام'],['ريدبل','ريدبل']];
 function monthReportData(ym){
   const rows = S.branches.map(b=>{
     const m = monthData(b.id, ym);
     return { name:b.name, cap0:num(b.capital), capEnd:num(m.end), total:num(m.total),
-             comm:num(m.comm), sal:num(m.sal), net:num(m.net) };
+             comm:num(m.comm), sal:num(m.sal), exp:num(m.exp), net:num(m.net), sim:m.sim || {} };
   });
-  const t = { name:'الإجمالي', cap0:0, capEnd:0, total:0, comm:0, sal:0, net:0 };
-  rows.forEach(r=>{ t.cap0+=r.cap0; t.capEnd+=r.capEnd; t.total+=r.total; t.comm+=r.comm; t.sal+=r.sal; t.net+=r.net; });
-  return { ym, title:'فائدة درج الشحن', sub:fmtMonth(ym), rows, total:t };
+  const t = { name:'الإجمالي', cap0:0, capEnd:0, total:0, comm:0, sal:0, exp:0, net:0, sim:{} };
+  rows.forEach(r=>{ t.cap0+=r.cap0; t.capEnd+=r.capEnd; t.total+=r.total; t.comm+=r.comm; t.sal+=r.sal; t.exp+=r.exp; t.net+=r.net; });
+  SIM_ORDER.forEach(([k])=>{
+    t.sim[k] = rows.reduce((a,r)=>a+num((r.sim||{})[k]), 0);
+  });
+  const simTotal = (r)=> SIM_ORDER.reduce((a,[k])=>a+num((r.sim||{})[k]), 0);
+  const hasExp = rows.some(r=>num(r.exp) !== 0);
+  const [yy, mm] = ym.split('-').map(Number);
+  return { ym, title:'فائدة درج الشحن شهر ' + AR_MONTHS[mm-1], year:yy, rows, total:t, hasExp, simTotal };
 }
 function reportCanvas(data){
   const W = 1240, H = 1754;
@@ -1961,25 +1969,10 @@ function reportCanvas(data){
   g.fillStyle = '#ffffff'; g.fillRect(0,0,W,H);
   g.direction = 'rtl'; g.textBaseline = 'middle';
 
-  g.fillStyle = '#111111'; g.font = 'bold 54px ' + FONT; g.textAlign = 'right';
-  g.fillText(data.title, W-70, 300);
-  g.fillStyle = '#555555'; g.font = '32px ' + FONT;
-  g.fillText(data.sub, W-70, 375);
-  g.strokeStyle = '#111111'; g.lineWidth = 3;
-  g.beginPath(); g.moveTo(70,430); g.lineTo(W-70,430); g.stroke();
+  g.fillStyle = '#111111'; g.font = 'bold 44px ' + FONT; g.textAlign = 'right';
+  g.fillText(data.title, W-70, 150);
 
-  const cols = [
-    { k:'name',  t:'الشرح',                w:0.19 },
-    { k:'cap0',  t:'رأس المال اول الشهر',  w:0.15 },
-    { k:'capEnd',t:'رأس المال نهاية الشهر',w:0.16 },
-    { k:'total', t:'إجمالي الفائدة',       w:0.14 },
-    { k:'comm',  t:'عمولات',               w:0.12 },
-    { k:'sal',   t:'رواتب',                w:0.12 },
-    { k:'net',   t:'صافي الفائدة',         w:0.12 }
-  ];
   const x0 = 70, x1 = W-70, tw = x1-x0;
-  const headH = 150, rowH = 145;
-  let y = 500;
 
   const wrap = (txt, maxW, font)=>{
     g.font = font;
@@ -1994,46 +1987,84 @@ function reportCanvas(data){
     return lines;
   };
 
-  g.fillStyle = '#1b1b1b'; g.fillRect(x0, y, tw, headH);
-  let cx = x1;
-  cols.forEach(c=>{
-    const cw = tw*c.w;
-    g.fillStyle = '#ffffff'; g.textAlign = 'center';
-    const font = 'bold 28px ' + FONT;
-    const lines = wrap(c.t, cw - 14, font);
-    g.font = font;
-    const lh = 38, top = y + headH/2 - ((lines.length-1)*lh)/2;
-    lines.forEach((ln,i)=> g.fillText(ln, cx - cw/2, top + i*lh));
-    cx -= cw;
-  });
-  y += headH;
-
-  const drawRow = (r, isTotal)=>{
-    g.fillStyle = isTotal ? '#dcecd4' : '#ffffff';
-    g.fillRect(x0, y, tw, rowH);
-    g.strokeStyle = '#cfcfcf'; g.lineWidth = 1.5;
-    g.strokeRect(x0, y, tw, rowH);
-    let cx2 = x1;
+  const drawTable = (cols, rows, totalRow, startY, headH, rowH, bodyFs, totalFs, headFs, getTotal, zeroLabel)=>{
+    let y = startY;
+    g.fillStyle = '#1b1b1b'; g.fillRect(x0, y, tw, headH);
+    let cx = x1;
     cols.forEach(c=>{
       const cw = tw*c.w;
-      g.fillStyle = '#111111';
-      g.font = (isTotal ? 'bold ' : '') + (isTotal?38:36) + 'px ' + FONT;
-      if(c.k==='name'){ g.textAlign = 'right'; g.fillText(String(r[c.k]||''), cx2 - 20, y + rowH/2); }
-      else {
-        const v = num(r[c.k]);
-        g.textAlign = 'center';
-        g.fillText(v ? fmt(v) : '–', cx2 - cw/2, y + rowH/2);
-      }
-      if(!isTotal){ g.strokeStyle = '#e2e2e2'; g.beginPath(); g.moveTo(cx2-cw, y); g.lineTo(cx2-cw, y+rowH); g.stroke(); }
-      cx2 -= cw;
+      g.fillStyle = '#ffffff'; g.textAlign = 'center';
+      const font = 'bold ' + headFs + 'px ' + FONT;
+      const lines = wrap(c.t, cw - 12, font);
+      g.font = font;
+      const lh = Math.round(headFs*1.35), top = y + headH/2 - ((lines.length-1)*lh)/2;
+      lines.forEach((ln,i)=> g.fillText(ln, cx - cw/2, top + i*lh));
+      cx -= cw;
     });
-    y += rowH;
-  };
-  data.rows.forEach(r=>drawRow(r,false));
-  drawRow(data.total, true);
+    y += headH;
 
-  g.fillStyle = '#777777'; g.font = '22px ' + FONT; g.textAlign = 'right';
-  g.fillText('درج الشحن', W-70, H-90);
+    const drawRow = (r, isTotal)=>{
+      g.fillStyle = isTotal ? '#dcecd4' : '#ffffff';
+      g.fillRect(x0, y, tw, rowH);
+      g.strokeStyle = '#cfcfcf'; g.lineWidth = 1.5;
+      g.strokeRect(x0, y, tw, rowH);
+      let cx2 = x1;
+      cols.forEach(c=>{
+        const cw = tw*c.w;
+        g.fillStyle = '#111111';
+        g.font = (isTotal ? 'bold ' : '') + (isTotal ? totalFs : bodyFs) + 'px ' + FONT;
+        if(c.k==='name'){ g.textAlign = 'right'; g.fillText(String(r[c.k]||''), cx2 - 18, y + rowH/2); }
+        else {
+          const v = num(getTotal ? getTotal(r,c.k) : r[c.k]);
+          g.textAlign = 'center';
+          g.fillText(v ? fmt(v) : (zeroLabel || '0'), cx2 - cw/2, y + rowH/2);
+        }
+        if(!isTotal){ g.strokeStyle = '#e2e2e2'; g.beginPath(); g.moveTo(cx2-cw, y); g.lineTo(cx2-cw, y+rowH); g.stroke(); }
+        cx2 -= cw;
+      });
+      y += rowH;
+    };
+    rows.forEach(r=>drawRow(r,false));
+    drawRow(totalRow, true);
+    return y;
+  };
+
+  const cols = data.hasExp
+    ? [
+        { k:'name',  t:'الفرع',                w:0.15 },
+        { k:'cap0',  t:'رأس المال أول الشهر', w:0.14 },
+        { k:'capEnd',t:'رأس المال نهاية الشهر',w:0.14 },
+        { k:'total', t:'إجمالي الفائدة',       w:0.13 },
+        { k:'comm',  t:'عمولات',               w:0.11 },
+        { k:'sal',   t:'رواتب',                w:0.10 },
+        { k:'exp',   t:'مصروفات',              w:0.11 },
+        { k:'net',   t:'صافي الفائدة',         w:0.11 }
+      ]
+    : [
+        { k:'name',  t:'الفرع',                w:0.17 },
+        { k:'cap0',  t:'رأس المال أول الشهر', w:0.15 },
+        { k:'capEnd',t:'رأس المال نهاية الشهر',w:0.16 },
+        { k:'total', t:'إجمالي الفائدة',       w:0.14 },
+        { k:'comm',  t:'عمولات',               w:0.12 },
+        { k:'sal',   t:'رواتب',                w:0.12 },
+        { k:'net',   t:'صافي الفائدة',         w:0.12 }
+      ];
+  let y = drawTable(cols, data.rows, data.total, 215, 100, 76,
+                    data.hasExp?28:31, data.hasExp?30:33, data.hasExp?23:26, null, '–');
+
+  /* مبيعات الشرائح */
+  y += 62;
+  g.fillStyle = '#111111'; g.font = 'bold 38px ' + FONT; g.textAlign = 'right';
+  g.fillText('مبيعات الشرائح', W-70, y);
+  y += 34;
+  const simCols = [{ k:'name', t:'الفرع', w:0.13 }]
+    .concat(SIM_ORDER.map(([k,label])=>({ k, t:label, w:0.079 })))
+    .concat([{ k:'__tot', t:'الإجمالي', w:0.104 }]);
+  drawTable(simCols, data.rows, data.total, y, 88, 70, 25, 27, 21,
+            (r,k)=> k==='__tot' ? data.simTotal(r) : num((r.sim||{})[k]), '0');
+
+  g.fillStyle = '#999999'; g.font = '20px ' + FONT; g.textAlign = 'left';
+  g.fillText(String(data.year), 70, H-55);
   return cv;
 }
 function pdfFromCanvas(cv){
@@ -2075,7 +2106,7 @@ async function exportMonthReport(ym){
     const blob = new Blob([bytes], {type:'application/pdf'});
     const file = (typeof File !== 'undefined') ? new File([blob], name, {type:'application/pdf'}) : null;
     if(file && navigator.canShare && navigator.canShare({ files:[file] })){
-      try{ await navigator.share({ files:[file], title:data.title + ' ' + data.sub }); return; }catch(e){}
+      try{ await navigator.share({ files:[file], title:data.title }); return; }catch(e){}
     }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = name;
