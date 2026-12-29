@@ -411,7 +411,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.23';
+const APP_VERSION = '1.9.24';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -752,7 +752,7 @@ function getDay(bid, date, create){
     const c = carryFrom(bid, date);
     S.days[k] = { b:bid, d:date, open:c.open, top:{}, close:c.close, sold:{}, soldAuto:{},
                   simS:{}, simC:{}, daily:[], cust:c.cust, supp:c.supp, sadad:[],
-                  actual:null, locked:false, note:'' };
+                  actual:null, locked: date < todayISO(), note:'' };
   }
   return S.days[k] || null;
 }
@@ -1072,7 +1072,28 @@ function askPin(cb){
 function pinGate(el){
   if(pinOK()) return true;
   ui.pinEl = el; askPin(()=>{ ui.pinOk = true; const e2 = ui.pinEl; ui.pinEl = null; if(e2) e2.click(); });
-  return false;
+}
+
+/* ---------- قفل اليوم التلقائي بعد منتصف الليل ---------- */
+/* أي يوم تاريخه قبل النهاردة بيتقفل لوحده، سواء التطبيق كان مقفول أو مفتوح وقت 12 */
+function autoLockDays(){
+  const t = todayISO();
+  let changed = false;
+  const days = (S && S.days) ? S.days : {};
+  Object.keys(days).forEach(k=>{
+    const d = days[k];
+    if(!d || !d.d) return;
+    if(d.d < t && !d.locked){ d.locked = true; changed = true; }
+  });
+  return changed;
+}
+function tickAutoLock(){
+  let changed = false;
+  try{ changed = autoLockDays(); }catch(e){ return; }
+  if(!changed) return;
+  try{ saveState(); }catch(e){}
+  try{ renderAll(); }catch(e){}
+  try{ toast('انقفل اليوم — التعديل يحتاج الرقم السري'); }catch(e){}
 }
 function doPin(){
   const inp = byId('pin-in'); if(!inp) return;
@@ -1164,6 +1185,7 @@ function initUI(){
   S = loadState();
   ui.bid = S.branches[0].id;
   applyTheme();
+  try{ if(autoLockDays()) saveState(); }catch(e){}
   renderAll();
 }
 
@@ -2201,7 +2223,7 @@ function renderSettings(){
         </div>
       </div>`;
   const pinCard = pinSet()
-    ? `<div class="set"><div class="lockmsg">الرقم السري متسجل. الإعدادات بتقفل لما تفتح التطبيق من جديد.</div>
+    ? `<div class="set"><div class="lockmsg">الرقم السري متسجل. الإعدادات بتقفل لما تفتح التطبيق من جديد، والأيام بتقفل بعد منتصف الليل.</div>
          <div class="lrow"><button class="btn" data-act="pinremove" style="flex:1;color:var(--bad)">إزالة الرقم السري</button></div></div>`
     : `<div class="set"><div class="pinbox"><input id="pin-new" type="tel" inputmode="numeric" maxlength="6" placeholder="4 لـ 6 أرقام"></div>
          <button class="btn pri wide" data-act="pinset" style="margin-top:9px">حفظ الرقم السري</button></div>`;
@@ -2455,10 +2477,15 @@ document.addEventListener('click', ev=>{
     d[k].splice(i,1); ui.editRow=null; saveState(); renderAll(); return;
   }
   if(act==='lock'){
-    const d0 = day();
-    if(d0.locked && !pinGate(el)) return;
-    const d = d0; d.locked = !d.locked; saveState(); renderDay();
-    toast(d.locked?'تم قفل اليوم':'تم فتح اليوم'); return;
+    const flip = ()=>{
+      const d = getDay(ui.bid, ui.date, true);
+      if(!d) return;
+      d.locked = !d.locked; saveState(); renderAll();
+      toast(d.locked?'تم قفل اليوم':'تم فتح اليوم');
+    };
+    const d0 = getDay(ui.bid, ui.date, true);
+    if(d0 && d0.locked && !pinOK()){ askPin(()=>{ ui.pinOk = true; flip(); }); return; }
+    flip(); return;
   }
   if(act==='report'){
     const d = getDay(ui.bid, ui.date, false) || emptyDay(ui.bid, ui.date);
@@ -2695,6 +2722,11 @@ document.addEventListener('focusout', e=>{
     }
   }, 70);
 });
+
+/* فحص القفل: كل شوية، ولما التطبيق يرجع للمقدمة أو ترجعله النافذة */
+setInterval(tickAutoLock, 15000);
+addEventListener('focus', tickAutoLock);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) tickAutoLock(); });
 
 /* بدء */
 initUI();
