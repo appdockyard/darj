@@ -409,7 +409,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.39';
+const APP_VERSION = '1.9.41';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -795,7 +795,7 @@ function carryFrom(bid, date){
   }
   /* يوزر سوا المشتركة: العرض المبدئي لليوم اللي لسه ما اتعملش لازم يوري نفس رقم الحساب
      اللي syncShared بيكتبه أول ما اليوم يتعمل — من غير أي تغيير في المعادلات */
-  if(bid==='huawei'){
+  if(bid==='huawei' && !prev){
     try{
       const sw = sharedWallet();
       if(sw){
@@ -887,7 +887,10 @@ function calcDay(branch, day, ctx){
   const interNames = (branch.id==='huawei') ? ['هواتف','سوا'] : ['هواوى'];
   const interC = (day.cust||[]).filter(r=>interNames.indexOf(r.l)>=0).reduce((a,r)=>a+num(r.a),0);
   const interS = (day.supp||[]).filter(r=>interNames.indexOf(r.l)>=0).reduce((a,r)=>a+num(r.a),0);
-  const useInter = !ctx.noSwap;
+  /* لو اليوم نفسه فيه صف الحساب بين الفرعين (زي أيام الشيت المستوردة) نسيبه جوه الحساب
+     وما نستبعدوش تاني — كده اليوم الجديد الفاضي بيطلع نفس رقم آخر يوم مسجل */
+  const hasInterRow = (day.cust||[]).some(r=>interNames.indexOf(r.l)>=0);
+  const useInter = !ctx.noSwap && !hasInterRow;
   const interAdjC = interNames.reduce((a,n)=>a+num((day.adjC||{})[n]),0);
   const interAdjS = interNames.reduce((a,n)=>a+num((day.adjS||{})[n]),0);
   const custT = custOtherT - (useInter ? interC : 0) + custExtra + adjC - (useInter ? interAdjC : 0);
@@ -2063,6 +2066,9 @@ function renderMonth(){
         <button class="btn sm" data-act="mreport" data-ym="${ym}" style="flex:1">تقرير فائدة الشهر PDF</button>
         <button class="btn sm" data-act="mxlsx" data-ym="${ym}" style="flex:1">تصدير Excel</button>
       </div>
+      <div style="padding:0 13px 12px;display:flex;gap:8px">
+        <button class="btn sm" data-act="mdayspdf" data-ym="${ym}" style="flex:1">تقرير الأيام PDF</button>
+      </div>
       ${expRows(ui.bid, ym).length ? `<div class="vlist" style="padding:0 13px 12px">
         ${expRows(ui.bid, ym).map(r=>`<div class="vrow"><span class="amt">${fmt(num(r.a))}</span>
           <span class="note">${esc(EXP_NAME[r.t]||'مصروف')} ${esc(r.n||'')}<span class="side">${fmtDate(r.d)}</span></span>
@@ -2268,6 +2274,164 @@ async function exportMonthReport(ym){
   }catch(e){ toast('تعذّر إنشاء التقرير'); }
 }
 
+/* ---------- تصدير PDF يوم ورا يوم ---------- */
+function pdfFromCanvases(cvs){
+  const NL = String.fromCharCode(10);
+  const parts = []; let len = 0;
+  const encStr = (str)=>{ const a = new Uint8Array(str.length); for(let i=0;i<str.length;i++) a[i] = str.charCodeAt(i) & 255; return a; };
+  const push = (x)=>{ const b = (typeof x === 'string') ? encStr(x) : x; parts.push(b); len += b.length; };
+  const offs = {};
+  const startObj = (n)=>{ offs[n] = len; push(n + ' 0 obj' + NL); };
+  const n = cvs.length;
+  const pageObj = i => 4 + 3*i, contObj = i => 5 + 3*i, imgObj = i => 6 + 3*i;
+  const total = 3 + 3*n;
+  push('%PDF-1.4' + NL);
+  startObj(1); push('<< /Type /Catalog /Pages 2 0 R >>' + NL + 'endobj' + NL);
+  const kids = []; for(let i=0;i<n;i++) kids.push(pageObj(i) + ' 0 R');
+  startObj(2); push('<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + n + ' >>' + NL + 'endobj' + NL);
+  startObj(3); push('<< /Producer (Darj Alshahn) >>' + NL + 'endobj' + NL);
+  const PW = 841.89, PH = 595.28; /* A4 أفقي */
+  const imgs = cvs.map(cv=>{
+    const b64 = cv.toDataURL('image/jpeg', 0.9).split(',')[1];
+    const bin = atob(b64); const u = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) u[i] = bin.charCodeAt(i) & 255;
+    return {w:cv.width, h:cv.height, u};
+  });
+  for(let i=0;i<n;i++){
+    const im = imgs[i];
+    const sc = Math.min(PW/im.w, PH/im.h);
+    const dw = im.w*sc, dh = im.h*sc, dx = (PW-dw)/2, dy = (PH-dh)/2;
+    startObj(pageObj(i));
+    push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PW + ' ' + PH + '] /Resources << /XObject << /Im0 ' + imgObj(i) + ' 0 R >> >> /Contents ' + contObj(i) + ' 0 R >>' + NL + 'endobj' + NL);
+    const content = 'q ' + dw.toFixed(2) + ' 0 0 ' + dh.toFixed(2) + ' ' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ' cm /Im0 Do Q';
+    startObj(contObj(i)); push('<< /Length ' + content.length + ' >>' + NL + 'stream' + NL + content + NL + 'endstream' + NL + 'endobj' + NL);
+    startObj(imgObj(i)); push('<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.u.length + ' >>' + NL + 'stream' + NL);
+    push(im.u); push(NL + 'endstream' + NL + 'endobj' + NL);
+  }
+  const xref = len;
+  let x = 'xref' + NL + '0 ' + (total+1) + NL + '0000000000 65535 f ' + NL;
+  for(let i=1;i<=total;i++) x += String(offs[i]).padStart(10,'0') + ' 00000 n ' + NL;
+  push(x);
+  push('trailer' + NL + '<< /Size ' + (total+1) + ' /Root 1 0 R /Info 3 0 R >>' + NL + 'startxref' + NL + xref + NL + '%%EOF' + NL);
+  const out = new Uint8Array(len); let o = 0;
+  parts.forEach(b=>{ out.set(b, o); o += b.length; });
+  return out;
+}
+function daysReportCanvases(ym){
+  const FONT = '"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif';
+  const W = 1754, H = 1240, M = 56;
+  const [yy, mm] = ym.split('-').map(Number);
+  const title = 'درج الشحن — أيام شهر ' + AR_MONTHS[mm-1] + ' ' + yy;
+  const secs = ['phones','huawei'].map(bid=>monthDaysXlsx(bid, ym));
+  const rowH = 30, secH = 44, colH = 42, gapH = 8, titleH = 84;
+  const top = M + titleH, bottom = H - M;
+  const blocks = [];
+  secs.forEach(s=>{
+    const head = s.rows[0] || [];
+    blocks.push({t:'sec', s, head});
+    s.rows.slice(1).forEach(r=>{
+      if(!r || !r.length) blocks.push({t:'gap', s, head});
+      else blocks.push({t:'row', s, head, r});
+    });
+  });
+  const pages = [];
+  let cur = null;
+  const newPage = ()=>{ cur = {items:[], y:top}; pages.push(cur); };
+  const secHeader = (b)=>{ cur.items.push({k:'sec', b, y:cur.y}); cur.y += secH;
+                           cur.items.push({k:'col', b, y:cur.y}); cur.y += colH; };
+  newPage();
+  blocks.forEach(b=>{
+    if(b.t === 'sec'){
+      if(cur.items.length || cur.y + secH + colH + rowH > bottom) newPage();
+      secHeader(b);
+    } else if(b.t === 'gap'){
+      if(cur.y + gapH + rowH > bottom){ newPage(); secHeader({s:b.s, head:b.head}); }
+      else cur.y += gapH;
+    } else {
+      if(cur.y + rowH > bottom){ newPage(); secHeader({s:b.s, head:b.head}); }
+      cur.items.push({k:'row', b, y:cur.y}); cur.y += rowH;
+    }
+  });
+  return pages.map((pg, pi)=>{
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0,0,W,H);
+    g.direction = 'rtl'; g.textBaseline = 'middle';
+    g.fillStyle = '#111111'; g.font = 'bold 40px ' + FONT; g.textAlign = 'right';
+    g.fillText(title, W - M, M + 22);
+    g.fillStyle = '#666666'; g.font = '20px ' + FONT; g.textAlign = 'left';
+    g.fillText('صفحة ' + (pi+1) + ' من ' + pages.length, M, M + 22);
+    pg.items.forEach(it=>{
+      const head = it.b.head || [];
+      const nw = Math.max(1, head.length - 2);
+      const dayW = 110, labW = 220;
+      const wW = (W - 2*M - dayW - labW) / nw;
+      if(it.k === 'sec'){
+        g.fillStyle = '#1b1b1b'; g.fillRect(M, it.y, W - 2*M, secH - 8);
+        g.fillStyle = '#ffffff'; g.font = 'bold 25px ' + FONT; g.textAlign = 'right';
+        g.fillText(String(it.b.s.name), W - M - 16, it.y + (secH-8)/2);
+      } else if(it.k === 'col'){
+        g.fillStyle = '#ececec'; g.fillRect(M, it.y, W - 2*M, colH);
+        g.strokeStyle = '#9a9a9a'; g.lineWidth = 1.5; g.strokeRect(M, it.y, W - 2*M, colH);
+        let cx = W - M;
+        g.fillStyle = '#111111'; g.font = 'bold 20px ' + FONT; g.textAlign = 'center';
+        for(let i=0;i<head.length;i++){
+          const w = i===0 ? dayW : (i===1 ? labW : wW);
+          const t = (head[i] && typeof head[i]==='object') ? head[i].v : head[i];
+          g.fillText(String(t==null?'':t), cx - w/2, it.y + colH/2);
+          if(i>0){ g.strokeStyle='#c4c4c4'; g.beginPath(); g.moveTo(cx-w, it.y); g.lineTo(cx-w, it.y+colH); g.stroke(); }
+          cx -= w;
+        }
+      } else {
+        const r = it.b.r;
+        g.fillStyle = '#ffffff'; g.fillRect(M, it.y, W - 2*M, rowH);
+        g.strokeStyle = '#d8d8d8'; g.lineWidth = 1; g.strokeRect(M, it.y, W - 2*M, rowH);
+        let cx = W - M;
+        for(let i=0;i<head.length;i++){
+          const w = i===0 ? dayW : (i===1 ? labW : wW);
+          const c = r[i];
+          let txt = '', bold = false, neg = false;
+          if(c !== null && c !== undefined && c !== ''){
+            if(typeof c === 'object'){ txt = String(c.v==null?'':c.v); bold = !!c.b; }
+            else if(typeof c === 'number'){ neg = (c < 0); txt = fmt(Math.abs(c)); }
+            else { txt = String(c); }
+          }
+          if(txt !== ''){
+            g.fillStyle = '#111111';
+            g.font = (bold?'bold ':'') + '20px ' + FONT;
+            g.textAlign = 'center';
+            g.fillText(txt, cx - w/2, it.y + rowH/2);
+            if(neg){
+              const tw = g.measureText(txt).width;
+              g.fillText('-', cx - w/2 - tw/2 - 7, it.y + rowH/2);
+            }
+          }
+          if(i>0){ g.strokeStyle='#e4e4e4'; g.beginPath(); g.moveTo(cx-w, it.y); g.lineTo(cx-w, it.y+rowH); g.stroke(); }
+          cx -= w;
+        }
+      }
+    });
+    return cv;
+  });
+}
+async function exportDaysReport(ym){
+  try{
+    const cvs = daysReportCanvases(ym);
+    const bytes = pdfFromCanvases(cvs);
+    const name = 'darj-days-' + ym + '.pdf';
+    const blob = new Blob([bytes], {type:'application/pdf'});
+    const file = (typeof File !== 'undefined') ? new File([blob], name, {type:'application/pdf'}) : null;
+    if(file && navigator.canShare && navigator.canShare({ files:[file] })){
+      try{ await navigator.share({ files:[file], title:'درج الشحن ' + fmtMonth(ym) }); return; }catch(e){}
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    toast('اتنزل تقرير الأيام');
+  }catch(e){ toast('تعذّر إنشاء التقرير'); }
+}
+
 /* ---------- تصدير Excel يوم ورا يوم ---------- */
 const CRC_T = (()=>{ const t = new Uint32Array(256);
   for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = (c&1) ? (0xEDB88320 ^ (c>>>1)) : (c>>>1); t[n]=c>>>0; }
@@ -2307,12 +2471,14 @@ function zipStore(files){
 function xesc(s){ return String(s==null?'':s).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 function colLetter(i){ let s=''; i++; while(i>0){ const m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26); } return s; }
 function sheetXml(rows, widths){
+  const nCols = rows.reduce((a,r)=>Math.max(a, (r||[]).length), 1);
+  const dimRef = rows.length ? ('A1:' + colLetter(nCols-1) + rows.length) : 'A1';
   let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
     + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+    + '<dimension ref="' + dimRef + '"/>'
     + '<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>'
-    + '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>'
-    + '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/>';
+    + '<sheetFormatPr defaultRowHeight="15"/>';
   if(widths && widths.length){
     x += '<cols>' + widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('') + '</cols>';
   }
@@ -2330,7 +2496,10 @@ function sheetXml(rows, widths){
     });
     x += '</row>';
   });
-  x += '</sheetData></worksheet>';
+  x += '</sheetData>'
+    + '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>'
+    + '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/>'
+    + '</worksheet>';
   return x;
 }
 function xlsxBytes(sheets){
@@ -2791,6 +2960,7 @@ document.addEventListener('click', ev=>{
     flip(); return;
   }
   if(act==='mxlsx'){ exportMonthXlsx(el.dataset.ym); return; }
+  if(act==='mdayspdf'){ exportDaysReport(el.dataset.ym); return; }
   if(act==='report'){
     const d = getDay(ui.bid, ui.date, false) || emptyDay(ui.bid, ui.date);
     const r = rowFor(ui.bid, ui.date);
