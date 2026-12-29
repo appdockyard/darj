@@ -303,6 +303,32 @@ tr.simrow th,tr.simrow td{background:var(--bg);padding:4px 3px;border-bottom:1px
   background:linear-gradient(to top,var(--bg) 60%,transparent);z-index:40}
 .fabbar .fab{flex:1;max-width:200px;border:1px solid var(--line);background:var(--card);color:var(--ink);
   border-radius:12px;padding:10px 8px;font:inherit;font-size:13px;font-weight:600}
+.daychips{display:flex;flex-wrap:wrap;gap:6px;padding:0 13px 12px}
+.dchip{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px;font-variant-numeric:tabular-nums}
+.dchip.ok{border-color:var(--good);color:var(--good)}
+.dchip.bad{border-color:var(--bad);color:var(--bad);background:rgba(200,60,60,.08)}
+.jsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.jsum>div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:9px 10px;min-width:0}
+.jsum span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.jsum b{font-size:17px;font-variant-numeric:tabular-nums}
+.jsum input{width:100%;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:7px 8px;font:inherit;font-size:16px;text-align:center}
+.jwrap{overflow-x:auto}
+.jtab{border-collapse:collapse;width:100%;font-size:13px}
+.jtab th,.jtab td{border:1px solid var(--line);padding:5px 6px;text-align:center;white-space:nowrap}
+.jtab th{background:var(--bg);font-size:12px}
+.jtab td.jmemo{text-align:right;min-width:150px;white-space:normal}
+.jtab td.jn{font-variant-numeric:tabular-nums}
+.jtab tr.jtick td{background:rgba(40,160,90,.10)}
+.jtb{width:26px;height:26px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--good);font-size:15px;line-height:1}
+.jtb.on{background:var(--good);color:#fff;border-color:var(--good)}
+.jlist{display:flex;flex-direction:column;gap:8px}
+.jline{display:flex;gap:10px;align-items:flex-start;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
+.jline.jtick{background:rgba(40,160,90,.10)}
+.jlm{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.jlm b{font-size:17px}
+.jlm span{font-size:14px}
+.jacc{color:var(--muted);font-size:13px}
+.jchip{display:inline-block;margin-inline-end:6px}
 .sheetwrap{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:60;align-items:flex-start}
 .sheetwrap.on{display:flex}
 .sheet{background:var(--card);width:100%;max-width:100vw;box-sizing:border-box;max-height:calc(100vh - 6px);max-height:calc(100dvh - 6px);
@@ -410,7 +436,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.43';
+const APP_VERSION = '1.9.44';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -1498,7 +1524,55 @@ function renderSheet(){
   const d = getDay(ui.bid, ui.date, false) || emptyDay(ui.bid, ui.date);
   const dis = d.locked ? 'disabled' : '';
   let body = '';
-  if(ui.sheet==='pin'){
+  if(ui.sheet==='journal'){
+    const j = dayJournal(ui.bid, ui.date);
+    if(!j){ body = '<div class="shead"><h3>اليومية</h3><button class="x" data-act="sheet-close">✕</button></div><div class="empty">اليوم فاضي</div>'; }
+    else {
+      const st = dayStatus(ui.bid, ui.date);
+      const tick = d.tick || {};
+      const wide = (typeof window!=='undefined' && window.innerWidth >= 760);
+      const accCells = (o)=> JACC.filter(k=>num(o[k])).map(k=>`<span class="jchip">${JACC_LABEL[k]} ${fmt(num(o[k]))}</span>`).join('');
+      const rows = j.lines.map((l,i)=>{
+        const on = !!tick[i];
+        if(wide){
+          return `<tr class="${on?'jtick':''}"><td class="jt"><button class="jtb ${on?'on':''}" data-act="jtick" data-i="${i}">${on?'✓':''}</button></td>
+            <td class="jmemo">${esc(l.memo)}</td>
+            ${JACC.map(k=>`<td class="jn">${num(l.dr[k])?fmt(num(l.dr[k])):''}</td><td class="jn">${num(l.cr[k])?fmt(num(l.cr[k])):''}</td>`).join('')}
+          </tr>`;
+        }
+        const cashIn = num(l.dr.cash), cashOut = num(l.cr.cash);
+        const side = cashIn ? `داخل الصندوق ${fmt(cashIn)}` : (cashOut ? `خارج الصندوق ${fmt(cashOut)}` : 'قيد');
+        return `<div class="jline ${on?'jtick':''}">
+          <button class="jtb ${on?'on':''}" data-act="jtick" data-i="${i}">${on?'✓':''}</button>
+          <div class="jlm"><b>${esc(l.memo)}</b><span class="${cashIn?'good':(cashOut?'bad':'')}">${side}</span>
+            <span class="jacc">مدين: ${accNames(l.dr)||'—'} • دائن: ${accNames(l.cr)||'—'}</span></div>
+        </div>`;
+      }).join('');
+      body = `<div class="shead"><h3>يومية ${fmtDate(ui.date)} — ${esc(b.name)}</h3><button class="x" data-act="sheet-close">✕</button></div>
+        <div class="jsum">
+          <div><span>رصيد الصندوق أول اليوم</span><b>${fmt(j.boxOpen)}</b></div>
+          <div><span>الحركة</span><b>${fmtSigned(j.cashMove)}</b></div>
+          <div><span>رصيد الصندوق آخر اليوم</span><b>${fmt(j.boxClose)}</b></div>
+        </div>
+        <div class="jsum">
+          <div><span>رصيد النظام المحاسبي</span>
+            <input class="n" data-k="syscash" inputmode="decimal" autocomplete="off" value="${isBlank(d.sysCash)?'':num(d.sysCash)}" placeholder="—"></div>
+          <div><span>الفرق</span><b class="${st.sysDiff===null?'':(Math.abs(st.sysDiff)<0.005?'good':'bad')}">${st.sysDiff===null?'—':fmtSigned(st.sysDiff)}</b></div>
+          <div><span>الحالة</span><b class="${st.ok?'good':'bad'}">${st.ok?'مطابق':('فرق '+fmtSigned(j.boxDiff))}</b></div>
+        </div>
+        ${wide?`<div class="jwrap"><table class="jtab"><thead><tr><th></th><th>البيان</th>
+          ${JACC.map(k=>`<th colspan="2">${JACC_LABEL[k]}</th>`).join('')}</tr>
+          <tr><th></th><th></th>${JACC.map(()=>'<th>مدين</th><th>دائن</th>').join('')}</tr></thead>
+          <tbody>${rows}</tbody>
+          <tfoot><tr><td></td><td class="jmemo">الإجمالي</td>
+            ${JACC.map(k=>`<td class="jn"><b>${fmt(j.tot[k].dr)}</b></td><td class="jn"><b>${fmt(j.tot[k].cr)}</b></td>`).join('')}</tr></tfoot></table></div>`
+        : `<div class="jlist">${rows}</div>`}
+        <div class="lrow" style="gap:8px;margin-top:10px">
+          <button class="btn" data-act="jpdf" style="flex:1">تصدير اليوم PDF</button>
+          <button class="btn pri" data-act="sheet-close" style="flex:1">إغلاق</button>
+        </div>`;
+    }
+  } else if(ui.sheet==='pin'){
     body = `<div class="shead"><h3>الرقم السري</h3><button class="x" data-act="sheet-close">✕</button></div>
       <div class="payform">
         <label class="full">الرقم السري<input id="pin-in" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••"></label>
@@ -1749,11 +1823,15 @@ function renderDay(){
     const isNo = !!(d.nochg && d.nochg[w.id]);   /* مطفية دايماً إلا لو هو ضغطها */
     const hasOpen = !isBlank(d.open[w.id]);
     const capVal = isBlank(d.ledgerRef) ? Math.abs(num(sw.typed)) : num(d.capMove);
+    const hwRowVal = (function(){
+      const rr = (d.cust||[]).filter(x=>x.l==='هواوى');
+      return rr.length ? num(rr[0].a) : num(sw.level);
+    })();
     const xferRow = (isPhonesView && w.id==='p3') ? `<tr class="xferrow">
-      <th class="wcol"><span class="xlab">↳ رأس مال من هواوى</span></th>
-      <td colspan="2" class="calc"><span class="memo">تلقائي ${fmt(sw.level)}</span></td>
-      <td class="calc"><span id="xc-${w.id}">${fmt(capVal)}</span></td>
-      <td class="calc"><span id="xs-${w.id}">${fmt(capVal)}</span></td></tr>` : '';
+      <th class="wcol"><span class="xlab">↳ هواوى</span></th>
+      <td colspan="2"><input class="n" data-k="hwbal" inputmode="decimal" autocomplete="off" dir="ltr" value="${valIn(hwRowVal)}" ${dis}></td>
+      <td class="calc"><span class="memo">في العملاء</span></td>
+      <td class="calc"></td></tr>` : '';
     const simRow = '';
     return `<tr data-w="${w.id}">
       <th class="wcol"><div class="wname">
@@ -1909,7 +1987,11 @@ function renderDay(){
   </details>`;
 
   byId('view').innerHTML = head + walletCard + joCard + cashCard + simCard
-    + moveCard('cust') + moveCard('supp') + sharedCard + resultCard;
+    + moveCard('cust') + moveCard('supp') + sharedCard
+    + `<div class="card"><div style="display:flex;gap:8px">
+         <button class="btn pri" data-act="sheet-journal" style="flex:1">يومية اليوم (مدين/دائن)</button>
+       </div></div>`
+    + resultCard;
   updateDayNumbers();
 }
 function valIn(v){ return (v===null||v===undefined||v==='') ? '' : String(v); }
@@ -2060,6 +2142,11 @@ function renderMonth(){
       </div>`:''}
       ${carrierRows?`<div class="mgrid" style="border-top:1px dashed var(--line)">${carrierRows}
         <div><span>إجمالي الشرائح</span><b>${fmt(simTotal)}</b></div></div>`:''}
+      ${(()=>{ const dd = branchDays(ui.bid).filter(x=>x.d.slice(0,7)===ym);
+        if(!dd.length) return '';
+        return `<div class="daychips">${dd.map(x=>{ const st=dayStatus(ui.bid, x.d);
+          return `<button class="dchip ${st.ok?'ok':'bad'}" data-act="open-journal" data-d="${x.d}" title="${st.ok?'مطابق':('فرق '+fmtSigned(st.boxDiff))}">${Number(x.d.slice(8,10))}</button>`; }).join('')}</div>`;
+      })()}
       ${m.manual?'':`<div style="padding:0 13px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <div><label style="font-size:12px;color:var(--muted);display:block;margin-bottom:5px">رواتب الشهر</label>
         <input type="text" inputmode="decimal" data-act="sal" data-ym="${ym}" value="${num((S.months[ui.bid+'|'+ym]||{}).salaries)||''}" placeholder="0"
@@ -2074,6 +2161,10 @@ function renderMonth(){
       </div>
       <div style="padding:0 13px 12px;display:flex;gap:8px">
         <button class="btn sm" data-act="mdayspdf" data-ym="${ym}" style="flex:1">تقرير الأيام PDF</button>
+      </div>
+      <div style="padding:0 13px 12px;display:flex;gap:8px">
+        <button class="btn sm pri" data-act="jmonthpdf" data-ym="${ym}" style="flex:1">اليومية PDF</button>
+        <button class="btn sm" data-act="jmonthxlsx" data-ym="${ym}" style="flex:1">اليومية Excel</button>
       </div>
       ${expRows(ui.bid, ym).length ? `<div class="vlist" style="padding:0 13px 12px">
         ${expRows(ui.bid, ym).map(r=>`<div class="vrow"><span class="amt">${fmt(num(r.a))}</span>
@@ -2280,6 +2371,299 @@ async function exportMonthReport(ym){
   }catch(e){ toast('تعذّر إنشاء التقرير'); }
 }
 
+/* ---------- حالة اليوم: متوازن؟ وصندوقه مطابق؟ ---------- */
+function dayStatus(bid, date){
+  const j = dayJournal(bid, date);
+  if(!j) return {ok:true, boxDiff:0, sysDiff:null, j:null};
+  const day = getDay(bid, date, false) || {};
+  const sys = isBlank(day.sysCash) ? null : num(day.sysCash);
+  const sysDiff = (sys===null) ? null : Math.round((sys - j.boxClose)*100)/100;
+  const boxOk = Math.abs(j.boxDiff) < 0.005;
+  const sysOk = (sysDiff===null) || Math.abs(sysDiff) < 0.005;
+  return {ok: j.balanced && boxOk && sysOk, boxDiff:j.boxDiff, sysDiff, j, sys};
+}
+const JACC_LABEL = {cash:'الصندوق', wallets:'المحافظ', cust:'العملاء', supp:'الموردين', sales:'المبيعات', cost:'التكلفة', exp:'المصروفات', sal:'الرواتب', comm:'العمولات', other:'أخرى'};
+function accNames(o){ return JACC.filter(k=>num(o[k])).map(k=>JACC_LABEL[k] + ' ' + fmt(num(o[k]))).join(' • '); }
+/* ---------- اليومية الأمريكية: سطور مدين/دائن لكل يوم ---------- */
+const JACC = ['cash','wallets','cust','supp','sales','cost','exp','sal','comm','other'];
+function jaccOf(name, bid, day){
+  const n = String(name||'').trim();
+  if(!n) return 'other';
+  if(day){
+    if((day.cust||[]).some(r=>String(r.l||'').trim()===n)) return 'cust';
+    if((day.supp||[]).some(r=>String(r.l||'').trim()===n)) return 'supp';
+  }
+  if(n===CASH_NAME) return 'cash';
+  if(n==='المصروفات'||n==='مصروفات'||expBucketOf(n)==='exp') return 'exp';
+  if(n==='الرواتب'||n==='رواتب'||expBucketOf(n)==='sal') return 'sal';
+  if(n==='العمولات'||n==='عمولات'||expBucketOf(n)==='comm') return 'comm';
+  const b = branchById(bid);
+  if((b.wallets||[]).some(w=>w.name===n)) return 'wallets';
+  if(n==='المبيعات'||n==='مبيعات') return 'sales';
+  if(n==='تكلفة المبيعات') return 'cost';
+  if(n==='جو'||n.indexOf('جو')===0) return 'supp';
+  if(n==='هواوى'||n==='هواتف'||n==='سوا') return (bid==='phones' ? 'cust' : 'supp');
+  return 'other';
+}
+function dayJournal(bid, date){
+  const b = branchById(bid);
+  const day = getDay(bid, date, false);
+  if(!day) return null;
+  const sw = swapFor(date);
+  const imported = !isBlank(day.ledgerRef);
+  const isPhones = (bid!=='huawei');
+  const capMove = imported ? num(day.capMove) : Math.abs(num(sw.typed));
+  const ctx = isPhones ? { transfer: imported?0:num(sw.repay), custExtra: imported?0:sw.level,
+                           exCost: capMove, exSold: capMove, noSwap: imported }
+                       : { noSwap: imported, swapLevel: imported?0:num(sw.typed), capTop: imported?0:num(sw.typed) };
+  const t = calcDay(b, day, ctx);
+  const lines = [];
+  const add = (memo, dr, cr)=>{ if(!dr && !cr) return; lines.push({memo, dr:dr||{}, cr:cr||{}}); };
+  /* شحن المحافظ */
+  (b.wallets||[]).forEach(w=>{
+    const v = num(day.top[w.id]);
+    if(v) add('شحن ' + w.name, {wallets:v}, {cash:v});
+  });
+  /* المبيعات والتكلفة */
+  if(t.soldBaseT) add('مبيعات كاش', {cash:t.soldBaseT}, {sales:t.soldBaseT});
+  if(t.costBaseT) add('تكلفة المبيعات', {cost:t.costBaseT}, {wallets:t.costBaseT});
+  /* تحصيل يومي وسداد */
+  if(t.dailyT) add('تحصيل يومي', {cash:t.dailyT}, {cust:t.dailyT});
+  if(t.sadadT) add('سداد عملاء', {cash:t.sadadT}, {cust:t.sadadT});
+  /* السندات */
+  (day.vouchers||[]).forEach(v=>{
+    const amt = num(v.a); if(!amt) return;
+    add(v.n || (v.cre===CASH_NAME?'سند قبض':'سند دفع'), {[jaccOf(v.deb,bid,day)]:amt}, {[jaccOf(v.cre,bid,day)]:amt});
+  });
+  /* جو */
+  if(num(t.joBuy))  add('شراء بطاقات جو', {other:num(t.joBuy)}, {supp:num(t.joBuy)});
+  if(num(t.joSell)) add('بيع بطاقات جو', {cash:num(t.joSell)}, {sales:num(t.joSell)});
+  if(num(t.joPay))  add('سداد جو', {supp:num(t.joPay)}, {cash:num(t.joPay)});
+  /* رأس مال / تحويلات بين الفرعين */
+  if(t.capTop) add('رأس مال يوزر سوا', {cash:2*t.capTop}, {other:2*t.capTop});
+  if(isPhones && num(ctx.transfer)) add('تحويل من هواوى', {cash:num(ctx.transfer)}, {other:num(ctx.transfer)});
+  if(num(day.cashAdj)) (num(day.cashAdj)>0 ? add('تسوية نقدية', {cash:num(day.cashAdj)}, {other:num(day.cashAdj)})
+                                           : add('تسوية نقدية', {other:Math.abs(num(day.cashAdj))}, {cash:Math.abs(num(day.cashAdj))}));
+  const tot = {}; JACC.forEach(k=>tot[k]={dr:0,cr:0});
+  lines.forEach(l=>{
+    JACC.forEach(k=>{
+      if(l.dr[k]) tot[k].dr += l.dr[k];
+      if(l.cr[k]) tot[k].cr += l.cr[k];
+    });
+  });
+  const drSum = JACC.reduce((a,k)=>a+tot[k].dr,0), crSum = JACC.reduce((a,k)=>a+tot[k].cr,0);
+  const f = boxFlow(bid, date);
+  return {date, bid, lines, tot, drSum, crSum, balanced: Math.round(drSum*100)===Math.round(crSum*100),
+          boxOpen:f.open, boxClose:f.close, cashMove: tot.cash.dr - tot.cash.cr,
+          boxDiff: Math.round((f.close - (f.open + tot.cash.dr - tot.cash.cr))*100)/100};
+}
+/* ---------- حركة الصندوق اليومية (للتقرير والمطابقة) ---------- */
+function boxFlow(bid, date){
+  const b = branchById(bid);
+  const days = branchDays(bid).filter(d=>d.d<=date);
+  const isPhones = (bid !== 'huawei');
+  let ledger = null;
+  let out = {open:0, ins:[], outs:[], adj:0, close:0};
+  days.forEach(day=>{
+    const sw = swapFor(day.d);
+    const imported = !isBlank(day.ledgerRef);
+    const capMove = imported ? num(day.capMove) : Math.abs(num(sw.typed));
+    const ctx = isPhones ? { transfer: imported?0:num(sw.repay), custExtra: imported?0:sw.level,
+                             exCost: capMove, exSold: capMove, noSwap: imported }
+                         : { noSwap: imported, swapLevel: imported?0:num(sw.typed), capTop: imported?0:num(sw.typed) };
+    const t = calcDay(b, day, ctx);
+    if(ledger === null){
+      ledger = !isBlank(day.actual)
+             ? num(day.actual) - t.soldT - t.dailyT - t.sadadT + t.topT
+             : (num(b.capital) - t.openT - t.custT + t.suppT);
+    }
+    const open = ledger;
+    const ins = [], outs = [];
+    if(t.soldBaseT) ins.push({k:'مبيعات كاش', a:t.soldBaseT});
+    if(t.dailyT)    ins.push({k:'تحصيل يومي', a:t.dailyT});
+    if(t.sadadT)    ins.push({k:'سداد', a:t.sadadT});
+    if(t.capTop)    ins.push({k:'رأس مال يوزر سوا', a:2*t.capTop});
+    if(isPhones && num(ctx.transfer)) ins.push({k:'تحويل من هواوى', a:num(ctx.transfer)});
+    if(num(t.joSell)) ins.push({k:'بيع بطاقات جو', a:num(t.joSell)});
+    (day.vouchers||[]).forEach(v=>{
+      const amt = num(v.a);
+      if(v.cre===CASH_NAME) ins.push({k:(v.n||'سند قبض')+' — من ح/'+(v.deb||''), a:amt});
+      else if(v.deb===CASH_NAME) outs.push({k:(v.n||'سند دفع')+' — إلى ح/'+(v.cre||''), a:amt});
+    });
+    if(t.topT)  outs.push({k:'شحن محافظ', a:t.topT});
+    if(num(t.joPay)) outs.push({k:'سداد جو', a:num(t.joPay)});
+    if(num(day.cashAdj)) (num(day.cashAdj)>0 ? ins : outs).push({k:'تسوية نقدية', a:Math.abs(num(day.cashAdj))});
+    ledger = ledger - t.topT + t.soldBaseT + t.dailyT + t.sadadT + 2*t.capTop
+             + (isPhones ? num(ctx.transfer) : 0) + t.cashAdj + num(t.joSell) - num(t.joPay);
+    if(!isBlank(day.ledgerRef)) ledger = num(day.ledgerRef) + t.cashAdj;
+    if(day.d === date) out = {open, ins, outs, adj:num(day.cashAdj), close:ledger,
+                              inT:ins.reduce((a,r)=>a+r.a,0), outT:outs.reduce((a,r)=>a+r.a,0),
+                              actual:num(day.actual), hasActual:!isBlank(day.actual)};
+  });
+  return out;
+}
+/* ---------- تصدير اليومية (PDF + Excel) ---------- */
+const JCOLS = ['cash','wallets','cust','supp','sales','cost','other'];
+function journalPages(bid, ym){
+  const FONT = '"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif';
+  const W = 1754, H = 1240, M = 46;
+  const b = branchById(bid);
+  const [yy,mm] = ym.split('-').map(Number);
+  const title = 'يومية درج الشحن — ' + b.name + ' — ' + AR_MONTHS[mm-1] + ' ' + yy;
+  const days = branchDays(bid).filter(d=>d.d.slice(0,7)===ym).map(d=>d.d);
+  const rowH = 34, bandH = 40, headH = 34, gapH = 10, top = M + 66, bottom = H - M;
+  const items = [];
+  days.forEach(dt=>{
+    const j = dayJournal(bid, dt);
+    if(!j) return;
+    const st = dayStatus(bid, dt);
+    items.push({t:'band', dt, j, st});
+    j.lines.forEach((l,i)=> items.push({t:'line', dt, l, i, j}));
+    items.push({t:'tot', dt, j, st});
+  });
+  const pages = []; let cur=null;
+  const newPage = ()=>{ cur = {items:[], y:top}; pages.push(cur); };
+  const head = ()=>{ cur.items.push({k:'head', y:cur.y}); cur.y += headH; };
+  newPage();
+  items.forEach(it=>{
+    const need = it.t==='band'?bandH+headH+rowH:(it.t==='tot'?rowH+gapH:rowH);
+    if(cur.y + need > bottom){ newPage(); if(it.t!=='band') head(); }
+    if(it.t==='band'){ cur.items.push({k:'band', it, y:cur.y}); cur.y += bandH; head(); }
+    else if(it.t==='tot'){ cur.items.push({k:'tot', it, y:cur.y}); cur.y += rowH + gapH; }
+    else { cur.items.push({k:'line', it, y:cur.y}); cur.y += rowH; }
+  });
+  const memoW = 290;
+  const NW = Math.floor((W - 2*M - memoW) / (JCOLS.length*2));
+  const cols = (()=>{ const arr=[]; let cx = W - M; arr.push({x:cx-memoW, w:memoW, k:'memo'}); cx -= memoW;
+    JCOLS.forEach(k=>{ cx -= NW; arr.push({x:cx, w:NW, k:k+'_dr'}); cx -= NW; arr.push({x:cx, w:NW, k:k+'_cr'}); });
+    return arr; })();
+  return pages.map((pg, pi)=>{
+    const cv = document.createElement('canvas'); cv.width=W; cv.height=H;
+    const g = cv.getContext('2d');
+    g.fillStyle='#fff'; g.fillRect(0,0,W,H); g.textBaseline='middle'; g.direction='rtl';
+    g.fillStyle='#111'; g.font='bold 34px '+FONT; g.textAlign='right';
+    g.fillText(title, W-M, M+18);
+    g.fillStyle='#666'; g.font='22px '+FONT; g.textAlign='left';
+    g.fillText('صفحة '+(pi+1)+' من '+pages.length, M, M+18);
+    pg.items.forEach(it=>{
+      if(it.k==='head'){
+        g.fillStyle='#e9e9e9'; g.fillRect(M, it.y, W-2*M, headH);
+        g.strokeStyle='#bbb'; g.lineWidth=1; g.strokeRect(M, it.y, W-2*M, headH);
+        g.fillStyle='#111'; g.textAlign='center';
+        const memoCol = cols[0];
+        g.font='bold 17px '+FONT;
+        g.fillText('البيان', memoCol.x + memoCol.w/2, it.y + headH*0.5);
+        JCOLS.forEach((k,ki)=>{
+          const dcol = cols[1 + ki*2], ccol = cols[2 + ki*2];
+          const cx0 = Math.min(dcol.x, ccol.x), cw = dcol.w + ccol.w;
+          g.font='bold 17px '+FONT;
+          g.fillText(JACC_LABEL[k], cx0 + cw/2, it.y + headH*0.32);
+          g.font='16px '+FONT;
+          g.fillText('مدين', dcol.x + dcol.w/2, it.y + headH*0.74);
+          g.fillText('دائن', ccol.x + ccol.w/2, it.y + headH*0.74);
+          g.strokeStyle='#ccc'; g.beginPath(); g.moveTo(cx0, it.y); g.lineTo(cx0, it.y+headH); g.stroke();
+        });
+      } else if(it.k==='band'){
+        const j=it.it.j, st=it.it.st;
+        g.fillStyle='#1b1b1b'; g.fillRect(M, it.y, W-2*M, bandH-6);
+        g.fillStyle='#fff'; g.font='bold 24px '+FONT; g.textAlign='right';
+        g.fillText('يوم ' + Number(it.it.dt.slice(8,10)) + '  •  صندوق أول ' + fmt(j.boxOpen) + '  •  داخل ' + fmt(j.cashMove>0?j.cashMove:0)
+          + '  •  خارج ' + fmt(j.cashMove<0?-j.cashMove:0) + '  •  صندوق آخر ' + fmt(j.boxClose), W-M-14, it.y + (bandH-6)/2);
+        g.textAlign='left'; g.font='bold 21px '+FONT;
+        g.fillStyle = st.ok ? '#0f7a3d' : '#b3261e';
+        g.fillText(st.ok ? 'مطابق' : ('غير مطابق ' + fmtSigned(st.boxDiff)), M+14, it.y + (bandH-6)/2);
+      } else if(it.k==='line'){
+        const l = it.it.l;
+        g.fillStyle = (it.it.i % 2) ? '#fafafa' : '#fff'; g.fillRect(M, it.y, W-2*M, rowH);
+        g.strokeStyle='#e2e2e2'; g.strokeRect(M, it.y, W-2*M, rowH);
+        g.fillStyle='#111'; g.font='18px '+FONT; g.textAlign='right';
+        const mc = cols[0];
+        g.fillText(l.memo.length>26 ? l.memo.slice(0,26)+'…' : l.memo, mc.x + mc.w - 8, it.y+rowH/2);
+        cols.forEach(c=>{ if(c.k==='memo') return;
+          const parts = c.k.split('_'); const k = parts[0], side = parts[1];
+          const v = num(l[side][k]); if(!v) return;
+          g.font='17px '+FONT; g.textAlign='center'; g.fillStyle='#111';
+          g.fillText(fmt(v), c.x + c.w/2, it.y+rowH/2);
+        });
+      } else {
+        const j=it.it.j;
+        g.fillStyle='#dcecd4'; g.fillRect(M, it.y, W-2*M, rowH);
+        g.strokeStyle='#9a9a9a'; g.strokeRect(M, it.y, W-2*M, rowH);
+        g.fillStyle='#111'; g.font='bold 18px '+FONT; g.textAlign='right';
+        const memoC = cols[0];
+        g.fillText('إجمالي اليوم' + (j.balanced?'':' — غير متوازن'), memoC.x + memoC.w - 8, it.y+rowH/2);
+        cols.forEach(c=>{ if(c.k==='memo') return;
+          const parts = c.k.split('_'); const k = parts[0], side = parts[1];
+          const v = j.tot[k][side]; if(!v) return;
+          g.font='bold 17px '+FONT; g.textAlign='center';
+          g.fillText(fmt(v), c.x + c.w/2, it.y+rowH/2);
+        });
+      }
+    });
+    return cv;
+  });
+}
+function downloadPdf(cvs, name){
+  const bytes = pdfFromCanvases(cvs);
+  const blob = new Blob([bytes], {type:'application/pdf'});
+  const file = (typeof File!=='undefined') ? new File([blob], name, {type:'application/pdf'}) : null;
+  if(file && navigator.canShare && navigator.canShare({files:[file]})){
+    return navigator.share({files:[file], title:name}).catch(()=>{});
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 5000);
+  return Promise.resolve();
+}
+function exportDayJournalPdf(bid, date){
+  const ym = date.slice(0,7);
+  const cvs = journalPages(bid, ym);
+  downloadPdf(cvs, 'darj-journal-' + bid + '-' + ym + '.pdf').then(()=>toast('اتنزلت اليومية'));
+}
+function exportMonthJournalPdf(bid, ym){
+  const cvs = journalPages(bid, ym);
+  if(!cvs.length) return toast('مفيش أيام في الشهر ده');
+  downloadPdf(cvs, 'darj-journal-' + bid + '-' + ym + '.pdf').then(()=>toast('اتنزلت اليومية'));
+}
+function journalXlsxSheet(ym){
+  const rows = [];
+  const head = ['اليوم','البيان'];
+  JCOLS.forEach(k=>{ head.push(JACC_LABEL[k]+' مدين'); head.push(JACC_LABEL[k]+' دائن'); });
+  ['phones','huawei'].forEach(bid=>{
+    const b = branchById(bid);
+    branchDays(bid).filter(d=>d.d.slice(0,7)===ym).forEach(dobj=>{
+      const dt = dobj.d;
+      const j = dayJournal(bid, dt); if(!j) return;
+      const st = dayStatus(bid, dt);
+      rows.push([XB('يوم '+Number(dt.slice(8,10))+' — '+b.name+' — صندوق أول '+fmt(j.boxOpen)+' / آخر '+fmt(j.boxClose)+(st.ok?' — مطابق':' — غير مطابق '+fmtSigned(st.boxDiff))), ...Array(13).fill('')]);
+      rows.push(head.map(h=>XB(h)));
+      j.lines.forEach(l=>{
+        const r = ['', l.memo];
+        JCOLS.forEach(k=>{ r.push(num(l.dr[k])||null, num(l.cr[k])||null); });
+        rows.push(r);
+      });
+      const t = ['', 'إجمالي اليوم'];
+      JCOLS.forEach(k=>{ t.push(Math.round(j.tot[k].dr*100)/100 || null, Math.round(j.tot[k].cr*100)/100 || null); });
+      rows.push(t);
+      rows.push([]);
+    });
+  });
+  return {name:'اليومية', rows, widths:[8,40,13,13,13,13,13,13,13,13,13,13,13,13,13,13]};
+}
+function exportMonthJournalXlsx(bid, ym){
+  try{
+    const sh = journalXlsxSheet(ym);
+    const bytes = xlsxBytes([sh]);
+    const name = 'darj-journal-' + ym + '.xlsx';
+    const blob = new Blob([bytes], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    toast('اتنزلت اليومية Excel');
+  }catch(e){ toast('تعذّر إنشاء الملف'); }
+}
 /* ---------- تصدير PDF يوم ورا يوم ---------- */
 function pdfFromCanvases(cvs){
   const NL = String.fromCharCode(10);
@@ -2595,7 +2979,7 @@ function monthEntriesXlsx(ym){
   return {name:'القيود', rows, widths:[12,10,14,14,12,24]};
 }
 function buildMonthXlsx(ym){
-  const sheets = [monthDaysXlsx('phones', ym), monthDaysXlsx('huawei', ym), monthEntriesXlsx(ym)];
+  const sheets = [monthDaysXlsx('phones', ym), monthDaysXlsx('huawei', ym), monthEntriesXlsx(ym), journalXlsxSheet(ym)];
   return xlsxBytes(sheets);
 }
 async function exportMonthXlsx(ym){
@@ -2978,6 +3362,11 @@ document.addEventListener('click', ev=>{
   }
   if(act==='sheet-lists'){ ui.sheet='lists'; renderSheet(); return; }
   if(act==='sheet-journal'){ ui.sheet='journal'; renderSheet(); return; }
+  if(act==='open-journal'){ if(el.dataset.d) ui.date = el.dataset.d; ui.sheet='journal'; renderSheet(); return; }
+  if(act==='jtick'){ const dd=getDay(ui.bid,ui.date,true); dd.tick=dd.tick||{}; const i=el.dataset.i; if(dd.tick[i]) delete dd.tick[i]; else dd.tick[i]=1; saveState(); renderSheet(); return; }
+  if(act==='jpdf'){ exportDayJournalPdf(ui.bid, ui.date); return; }
+  if(act==='jmonthpdf'){ exportMonthJournalPdf(ui.bid, el.dataset.ym); return; }
+  if(act==='jmonthxlsx'){ exportMonthJournalXlsx(ui.bid, el.dataset.ym); return; }
   if(act==='sheet-close'){ ui.sheet=null; renderSheet(); return; }
   if(act==='listtab'){ ui.listTab = el.dataset.t; renderSheet(); return; }
   if(act==='vadd'){ addVoucher(); return; }
@@ -3103,8 +3492,27 @@ function handleK(el, final){
     }
   }
   const d = getDay(ui.bid, ui.date, true);
+  if(k==='hwbal'){
+    d.cust = d.cust || [];
+    let row = d.cust.find(r=>r.l==='هواوى');
+    if(!row){ row = {l:'هواوى', a:v}; d.cust.push(row); }
+    else row.a = v;
+    try{
+      const hd = getDay('huawei', ui.date, true);
+      if(hd){
+        hd.supp = hd.supp || [];
+        let hrow = hd.supp.find(r=>r.l==='سوا');
+        if(!hrow){ hrow = {l:'سوا', a:v}; hd.supp.push(hrow); }
+        else hrow.a = v;
+      }
+    }catch(e){}
+    if(final) el.value = v===null ? '' : String(v);
+    queueSave(); updateDayNumbers();
+    return;
+  }
   if(k==='actual') d.actual = v;
   else if(k==='swap') d.swap = v;
+  else if(k==='syscash') d.sysCash = v;
   else if(el.dataset.net!==undefined){ d.simC = d.simC || {}; d.simC[el.dataset.net] = v; }
   else if(k==='simS' && el.dataset.s){ d.simS = d.simS || {}; d.simS[el.dataset.s] = v; }
   else if(el.dataset.w){
