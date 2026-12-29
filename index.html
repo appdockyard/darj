@@ -411,7 +411,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.24';
+const APP_VERSION = '1.9.25';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -719,16 +719,25 @@ function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;
 let ST_FOR_BRANCH = null;   /* الحالة اللي بنقرأ منها وقت التحميل، قبل ما S يتحدد */
 function branchById(id){ const st = ST_FOR_BRANCH || S; return st.branches.find(b=>b.id===id) || st.branches[0]; }
 function walletById(b,id){ return b.wallets.find(w=>w.id===id); }
+function lastCloseOf(bid, date, wid){
+  /* آخر رصيد متسجل للمحفظة قبل اليوم ده — الأيام اللي لسه ماتسجلش رصيد بتتخطى */
+  const ds = branchDays(bid).filter(x=>x.d<date).sort((a,b)=> a.d<b.d?1:-1);
+  for(let i=0;i<ds.length;i++){
+    const v = (ds[i].close||{})[wid];
+    if(!isBlank(v)) return num(v);
+  }
+  return 0;
+}
 function carryFrom(bid, date){
   const prev = branchDays(bid).filter(x=>x.d<date).pop();
   const b = branchById(bid);
   const open = {}, close = {}, cust = [], supp = [];
   if(prev){
-    (b.wallets||[]).forEach(w=>{ const v = num((prev.close||{})[w.id]); open[w.id]=v; close[w.id]=v; });
+    (b.wallets||[]).forEach(w=>{ open[w.id] = lastCloseOf(bid, date, w.id); });
     (prev.cust||[]).forEach(r=>cust.push({l:r.l,a:r.a}));
     (prev.supp||[]).forEach(r=>supp.push({l:r.l,a:r.a}));
   } else {
-    (b.wallets||[]).forEach(w=>{ open[w.id]=0; close[w.id]=0; });
+    (b.wallets||[]).forEach(w=>{ open[w.id]=0; });
   }
   /* يوزر سوا المشتركة: العرض المبدئي لليوم اللي لسه ما اتعملش لازم يوري نفس رقم الحساب
      اللي syncShared بيكتبه أول ما اليوم يتعمل — من غير أي تغيير في المعادلات */
@@ -740,7 +749,6 @@ function carryFrom(bid, date){
         const prevD = branchDays('huawei').filter(x=>x.d<date).pop();
         const prevLvl = prevD ? acctOf(prevD.d) : acctOf(date);
         open[sw.id]  = Math.round(-prevLvl*100)/100;
-        close[sw.id] = Math.round(-acctOf(date)*100)/100;
       }
     }catch(e){}
   }
@@ -750,7 +758,7 @@ function getDay(bid, date, create){
   const k = bid+'|'+date;
   if(!S.days[k] && create){
     const c = carryFrom(bid, date);
-    S.days[k] = { b:bid, d:date, open:c.open, top:{}, close:c.close, sold:{}, soldAuto:{},
+    S.days[k] = { b:bid, d:date, open:c.open, top:{}, close:{}, sold:{}, soldAuto:{},
                   simS:{}, simC:{}, daily:[], cust:c.cust, supp:c.supp, sadad:[],
                   actual:null, locked: date < todayISO(), note:'' };
   }
@@ -788,14 +796,19 @@ const CALC_END = '/*CALC_END*/';
 /*CALC_START*/
 function calcDay(branch, day, ctx){
   ctx = ctx || {};
-  const cost = {}, sold = {};
+  const cost = {}, costEff = {}, sold = {};
   let openT=0, topT=0, closeT=0, costT=0, soldT=0;
+  let closeEffT = 0, counted = (branch.wallets||[]).length > 0, costDispT = 0;
   (branch.wallets||[]).forEach(w=>{
     const o = num(day.open[w.id]), t = num(day.top[w.id]), c = num(day.close[w.id]);
-    let cs = o + t - c;
+    if(isBlank(day.close[w.id])) counted = false;   /* اليوم مايتحسبش في الفايدة غير لما كل الأرصدة تتسجل */
+    const ce = isBlank(day.close[w.id]) ? o : c;   /* رصيد مش متسجل = زي الأول */
+    let cs = o + t - ce;      /* اللي بيدخل في الفايدة */
+    let cd = o + t - c;       /* اللي بيتعرض في عمود التكلفة */
     /* محفظة يوزر سوا المشتركة في هواوى: الشحن فيها حركة رأس مال، مش تكلفة ولا ربح */
-    if(w.shared && branch.id==='huawei') cs = 0;
-    cost[w.id] = cs; openT += o; topT += t; closeT += c; costT += cs;
+    if(w.shared && branch.id==='huawei'){ cs = 0; cd = 0; }
+    cost[w.id] = cd; costEff[w.id] = cs;
+    openT += o; topT += t; closeT += c; costT += cs; costDispT += cd; closeEffT += ce;
     const sd = (day.soldAuto && day.soldAuto[w.id]) ? cs : num(day.sold[w.id]);
     sold[w.id] = sd; soldT += sd;
   });
@@ -831,7 +844,7 @@ function calcDay(branch, day, ctx){
   const simComm = simCount * simRate;
   const jd = joDay(branch.id, day.d);
   let joCost = 0; JO_TYPES.forEach(tp=>{ joCost += num((jd.sellQ||{})[tp]) * joAvg(branch.id, tp); });
-  return { cost, sold, openT, topT, closeT, costT, soldT, costBaseT, soldBaseT, interC, interS, capTop,
+  return { cost, costEff, sold, openT, topT, closeT, closeEffT, counted, costT, costDispT, soldT, costBaseT, soldBaseT, interC, interS, capTop,
            joBuy: jd.buyCost, joSell: jd.sellMoney, joCost, joPay: num(day.joPay), joBuyQ: jd.buyQ, joSellQ: jd.sellQ,
            margin: soldT - costT, custT, custOtherT, suppT, suppOtherT, dailyT, sadadT,
            swapT, custExtra, adjC, adjS, cashAdj: num(day.cashAdj), exCost: capCost, exSold: capSold,
@@ -870,13 +883,15 @@ function buildSeries(bid){
     joDebt += num(t.joBuy) - num(t.joPay);
     JO_TYPES.forEach(tp=>{ joQty[tp] += num((t.joBuyQ||{})[tp]) - num((t.joSellQ||{})[tp]); });
     let joStock = 0; JO_TYPES.forEach(tp=>{ joStock += joQty[tp] * joAvg(bid, tp); });
-    const assets = ledger + t.closeT + t.custT - t.suppT + joStock - joDebt;
+    const assets = ledger + t.closeEffT + t.custT - t.suppT + joStock - joDebt;
     const flowProfit = t.margin + t.dailyT + t.sadadT + (pc - prevCust) - (ps - prevSupp)
                        + (num(t.joSell) - num(t.joCost));
     /* أيام الشيت: فايدة اليوم = فرق إجمالي الربح */
-    const profitDay = isBlank(day.ledgerRef)
+    const profitDay0 = isBlank(day.ledgerRef)
       ? flowProfit
       : (prevAssets ? assets - prevAssets : assets - num(b.capital));  /* أول يوم في الشهر = الإجمالي زي الشيت */
+    /* يوم لسه مكمّلش أرصدته: مايدخلش في فايدة الشهر (عمود التكلفة بيعرض الأرصدة كاملة في شاشته) */
+    const profitDay = t.counted ? profitDay0 : 0;
     out[day.d] = { t, ledger, assets, profitDay, swap: sw,
                    diff: isBlank(day.actual) ? null : num(day.actual) - ledger };
     prevCust = pc; prevSupp = ps; prevAssets = assets;
@@ -1241,8 +1256,11 @@ function accountNames(){
   ['هواوى','هارون','حسين','منصور','مشارى','ابوخالد','خالد','احمد','خضرى','عبدالرحمن','جو','سوا','زين','عبدالله','المصروفات'].forEach(n=>set.push(n));
   return [...new Set(set)];
 }
-function listBlock(key, rows, namePh, dis){
-  return `${(rows||[]).map((r,i)=>{
+function listBlock(key, rows, namePh, dis, fixed){
+  const fx = (fixed||[]).map(r=>`<div class="lrow fixed">
+        <span class="nmv">${esc(r.l)}</span>
+        <span class="amtv">${fmt(num(r.a))}</span></div>`).join('');
+  return `${fx}${(rows||[]).map((r,i)=>{
       const ek = key+':'+i;
       if(ui.editRow===ek){
         return `<div class="lrow editing">
@@ -1259,7 +1277,7 @@ function listBlock(key, rows, namePh, dis){
       </div>`;
     }).join('') || '<div class="empty">لا يوجد</div>'}
     <button class="btn sm" data-act="addrow" data-k="${key}" style="margin-top:6px" ${dis}>+ إضافة</button>
-    <div class="resrow" style="margin-top:8px"><span>الإجمالي</span><b>${fmt((rows||[]).reduce((a,r)=>a+num(r.a),0))}</b></div>`;
+    <div class="resrow" style="margin-top:8px"><span>الإجمالي</span><b>${fmt((rows||[]).reduce((a,r)=>a+num(r.a),0) + (fixed||[]).reduce((a,r)=>a+num(r.a),0))}</b></div>`;
 }
 /* ---------- كشف حساب ---------- */
 function openingFor(bid, date, kind, name){
@@ -1439,7 +1457,7 @@ function renderSheet(){
         <button class="${ui.listTab==='cust'?'on':''}" data-act="listtab" data-t="cust">العملاء</button>
         <button class="${ui.listTab==='supp'?'on':''}" data-act="listtab" data-t="supp">الموردين</button>
       </div>
-      ${ui.listTab==='cust' ? listBlock('cust', d.cust, 'اسم العميل', dis) : listBlock('supp', d.supp, 'اسم المورد', dis)}`;
+      ${ui.listTab==='cust' ? listBlock('cust', d.cust, 'اسم العميل', dis) : listBlock('supp', d.supp, 'اسم المورد', dis, [{l:'جو', a: joState(ui.bid).debt}])}`;
   } else {
     const vs = d.vouchers||[];
     const names = accountNames();
@@ -1556,14 +1574,23 @@ function tidyDay(d){
   if(d.adjS && !Object.keys(d.adjS).length) delete d.adjS;
   if(d.cust) d.cust = d.cust.filter(r=>!(r.auto && Math.abs(num(r.a))<0.005));
   if(d.vouchers && !d.vouchers.length) delete d.vouchers;
+  if(d.blankW && !Object.keys(d.blankW).length) delete d.blankW;
 }
+const AUTO_CLOSE = {};   /* أرصدة اتولدت من سند على رصيد فاضي (بترجع فاضية لما السند يتشال) */
 function postTarget(d, t, delta){
   if(!t) return;
   if(t.k==='cash'){ d.cashAdj = num(d.cashAdj) + delta; return; }
   if(t.k==='wallet'){
     d.close = d.close||{};
-    const v = num(d.close[t.id]) + delta;
-    if(t.blank && Math.abs(v)<0.005) delete d.close[t.id]; else d.close[t.id] = v;
+    /* رصيد فاضي = زي الأول: الحركة بتبدأ من رصيد أول اليوم مش من صفر */
+    const bk = (d.b||'')+'|'+d.d+'|'+t.id;
+    const cur = d.close[t.id];
+    const o = num((d.open||{})[t.id]);
+    if(isBlank(cur)) AUTO_CLOSE[bk] = true;
+    const base = isBlank(cur) ? o : num(cur);
+    const v = base + delta;
+    if(AUTO_CLOSE[bk] && Math.abs(v - o)<0.005){ delete d.close[t.id]; delete AUTO_CLOSE[bk]; }
+    else { d.close[t.id] = v; }
     return;
   }
   if(t.k==='jo'){ d.joPay = num(d.joPay) + delta; return; }
@@ -1641,7 +1668,7 @@ function renderDay(){
       <th class="wcol"><div class="wname">
         <span class="nm">${esc(w.name)}</span>
         <div class="wbot">
-          <label class="oichip ${hasOpen?'':'empty'}">أول <input data-k="open" data-w="${w.id}" inputmode="decimal" autocomplete="off" value="${valIn(d.open[w.id])}" ${dis}></label>
+          <span class="oichip ${hasOpen?'':'empty'}">أول <b>${isBlank(d.open[w.id])?'0':fmt(num(d.open[w.id]))}</b></span>
           <button class="nochg ${isNo?'on':''}" data-act="nochg" data-w="${w.id}" ${dis}>بدون حركة</button>
         </div></div></th>
       <td><input class="n" data-k="top" data-w="${w.id}" inputmode="decimal" autocomplete="off" value="${valIn(d.top[w.id])}" ${dis}></td>
@@ -1729,7 +1756,8 @@ function renderDay(){
           <span class="gtot">الإجمالي <b id="mv-tot-${kind}">${fmt(total)}</b></span>
           <button class="btn sm plus" data-act="mvadd" data-k="${kind}" ${dis} title="إضافة">+</button>
         </div>
-        <div class="counters wide">${list.length ? list.map((r,i)=>{
+        <div class="counters wide">${isC?'':`<div class="cnt"><div class="nm"><b>جو</b><span class="lk">بطاقات</span></div>
+          <div class="twocell"><span class="costbox" id="mv-jo-amt">${fmt(joState(ui.bid).debt)}</span></div></div>`}${list.length ? list.map((r,i)=>{
           const open = openingFor(ui.bid, ui.date, kind, r.l);
           const isInter = (isC && ui.bid!=='huawei' && r.l==='هواوى');   /* تابع لحساب يوزر سوا في هواوى */
           const val = isInter ? num(sw.level) : num(r.a);
@@ -1741,7 +1769,7 @@ function renderDay(){
                 autocomplete="off" value="${mv?valIn(mv):''}" placeholder="0" ${isInter?'disabled':dis}>
               <span class="costbox" id="mv-amt-${kind}-${i}">${fmt(val)}</span>
             </div></div>`;
-        }).join('') : '<div class="empty">لا يوجد</div>'}</div>
+        }).join('') : (isC ? '<div class="empty">لا يوجد</div>' : '')}</div>
       </div>
     </div>`;
   };
@@ -1797,7 +1825,7 @@ function valIn(v){ return (v===null||v===undefined||v==='') ? '' : String(v); }
 
 function emptyDay(bid,date){
   const c = carryFrom(bid, date);
-  return { b:bid, d:date, open:c.open, top:{}, close:c.close, sold:{}, soldAuto:{}, simS:{}, simC:{},
+  return { b:bid, d:date, open:c.open, top:{}, close:{}, sold:{}, soldAuto:{}, simS:{}, simC:{},
            daily:[], cust:c.cust, supp:c.supp, sadad:[], vouchers:[], actual:null, swap:null, locked:false };
 }
 function rowFor(bid, date){
@@ -1849,7 +1877,7 @@ function updateDayNumbers(){
   const t = r.t;
   b.wallets.forEach(w=>{ setTxt('cost-'+w.id, fmt(t.cost[w.id]||0)); });
   setTxt('t-open', fmt(t.openT)); setTxt('t-top', fmt(t.topT)); setTxt('t-close', fmt(t.closeT));
-  setTxt('t-cost', fmt(t.costT)); setTxt('t-sold', fmt(t.soldT));
+  setTxt('t-cost', fmt(t.costDispT)); setTxt('t-sold', fmt(t.soldT));
   setTxt('sim-net-tot', String(t.simCarT)); setTxt('sim-emp-tot', String(t.simCount));
   let mNet=0, mEmp=0;
   branchDays(ui.bid).forEach(x=>{ if(x.d.slice(0,7)===ui.date.slice(0,7) && x.d<=ui.date){
@@ -1868,10 +1896,11 @@ function updateDayNumbers(){
   setTxt('cash-ledger', fmt(r.ledger));
   const _dd = getDay(ui.bid, ui.date, false) || emptyDay(ui.bid, ui.date);
   [['cust', _dd.cust, t.custT], ['supp', _dd.supp, t.suppT]].forEach(([kind, list, tot])=>{
-    setTxt('mv-tot-'+kind, fmt(tot));
+    setTxt('mv-tot-'+kind, fmt(kind==='supp' ? tot + joState(ui.bid).debt : tot));
     (list||[]).forEach((row,i)=>{
       const el = byId('mv-amt-'+kind+'-'+i); if(el) el.textContent = fmt(num(row.a));
     });
+    const joEl = byId('mv-jo-amt'); if(joEl) joEl.textContent = fmt(joState(ui.bid).debt);
   });
   const totProfit = r.assets - num(b.capital);
   setTxt('cash-mprof', fmt(totProfit), clsFor(totProfit));
@@ -2632,6 +2661,7 @@ function handleK(el, final){
     /* رأس مال سوا بالموجب دايماً — الكيبورد مافيهوش سالب */
     if(k==='top' && ui.bid==='huawei'){ const sw = sharedWallet(); if(sw && sw.id===w && v!==null) v = Math.abs(v); }
     d[k] = d[k] || {}; d[k][w] = v;
+    if(k==='close') delete AUTO_CLOSE[(ui.bid||'')+'|'+ui.date+'|'+w];   /* كتبه بإيده */
     if(k==='sold' && d.soldAuto && d.soldAuto[w]){
       delete d.soldAuto[w];
       const btn = document.querySelector('.eqbtn[data-w="'+w+'"]');
