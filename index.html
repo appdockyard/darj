@@ -409,7 +409,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.29';
+const APP_VERSION = '1.9.32';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -1031,9 +1031,14 @@ function expRows(bid, ym){
   return (S.expenses||[]).filter(r=>r.b===bid && String(r.d||'').slice(0,7)===ym);
 }
 function expTotals(bid, ym){
+  /* بنود الشيت اليدوية بس — دي اللي بتدخل في صافي الفائدة */
   const out = { exp:0, sal:0, comm:0 };
   expRows(bid, ym).forEach(r=>{ const k = (r.t==='sal'||r.t==='comm') ? r.t : 'exp'; out[k] += num(r.a); });
-  /* سندات الدفع/القبض على حسابات المصروفات والرواتب والعمولات */
+  return out;
+}
+/* سندات الدفع على المصروفات/الرواتب/العمولات: كاش من الصندوق بس، كل بند بإجماليه، ومابتلمسش الفايدة */
+function voucherTotals(bid, ym){
+  const out = { exp:0, sal:0, comm:0 };
   Object.keys(S.days||{}).forEach(k=>{
     const d = S.days[k];
     if(!d || d.b!==bid) return;
@@ -1167,13 +1172,20 @@ function monthData(bid, ym){
     Object.keys(d.simC||{}).forEach(k=>{ if(num(d.simC[k])) sim[k] = (sim[k]||0) + num(d.simC[k]); });
   });
   const ex = expTotals(bid, ym);
-  const comm = commCalc + ex.comm;
-  const sal = num(rec.salaries) + ex.sal;
-  const exp = ex.exp;
+  const vx = voucherTotals(bid, ym);
+  /* كل ريال بينقص الفايدة مرة واحدة:
+     العمولة والراتب محسوبين أصلاً (عمولات الشرائح + خانة رواتب الشهر)، فالسند اللي بيدفعهم
+     ماينقصش تاني — بناخد الأكبر بين المحسوب والسندات. المصروفات بتتضاف عادي. */
+  /* المعادلات زي ما هي: سندات المصروفات/الرواتب/العمولات بتتضاف على بنودها
+     وبتنقص من الفايدة بالمعادلة الأصلية (وكمان بتطلع الكاش من الصندوق). */
+  const comm = commCalc + ex.comm + num(vx.comm);
+  const sal = num(rec.salaries) + ex.sal + num(vx.sal);
+  const exp = ex.exp + num(vx.exp);
   const override = isBlank(rec.netOverride) ? null : num(rec.netOverride);
   const net = override === null ? (total - comm - sal - exp) : override;
   const totalOut = override === null ? total : (net + comm + sal + exp);
-  return { manual:false, total:totalOut, computed:total, net, sal, comm, exp, commCalc, end: num(b.capital) + totalOut, sim, count:cnt, override };
+  return { manual:false, total:totalOut, computed:total, net, sal, comm, exp, commCalc, end: num(b.capital) + totalOut, sim, count:cnt, override,
+           vExp:vx.exp, vSal:vx.sal, vComm:vx.comm };
 }
 
 /* شهور السنة المتاحة */
@@ -1569,6 +1581,7 @@ function addVoucher(){
 function targetFor(d, name, bid){
   if(name===CASH_NAME) return {k:'cash'};
   if(name==='جو') return {k:'jo', name};
+  /* المصروف/الراتب/العمولة: كل بند لوحده، كاش من الصندوق بس — من غير تأثير على الفايدة */
   if(EXP_ACCOUNTS[name]) return {k:'exp', name};
   const b = branchById(bid||ui.bid);
   /* حساب الفرع التاني: مش صف عميل عادي — بيتسجل في خانة التسوية */
@@ -1599,6 +1612,7 @@ function tidyDay(d){
 const AUTO_CLOSE = {};   /* أرصدة اتولدت من سند على رصيد فاضي (بترجع فاضية لما السند يتشال) */
 function postTarget(d, t, delta){
   if(!t) return;
+  if(t.k==='none') return;
   if(t.k==='cash'){ d.cashAdj = num(d.cashAdj) + delta; return; }
   if(t.k==='wallet'){
     d.close = d.close||{};
@@ -1971,6 +1985,11 @@ function renderMonth(){
         <div><span>مصروفات</span><b>${fmt(num(m.exp))}</b></div>
         <div><span>صافي الفائدة</span><b class="${clsFor(m.net)}">${fmt(m.net)}</b></div>
       </div>
+      ${(num(m.vExp)||num(m.vSal)||num(m.vComm))?`<div class="mgrid" style="border-top:1px dashed var(--line)">
+        <div><span>مصروفات (سندات)</span><b>${fmt(num(m.vExp))}</b></div>
+        <div><span>رواتب (سندات)</span><b>${fmt(num(m.vSal))}</b></div>
+        <div><span>عمولات (سندات)</span><b>${fmt(num(m.vComm))}</b></div>
+      </div>`:''}
       ${carrierRows?`<div class="mgrid" style="border-top:1px dashed var(--line)">${carrierRows}
         <div><span>إجمالي الشرائح</span><b>${fmt(simTotal)}</b></div></div>`:''}
       ${m.manual?'':`<div style="padding:0 13px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
