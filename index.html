@@ -407,7 +407,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.17';
+const APP_VERSION = '1.9.18';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -596,7 +596,7 @@ function migrateVouchers(st){
   return n;
 }
 let S = null;
-/* 1.9.17: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
+/* 1.9.18: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
 function migrateSharedSign(st){
   if((st.v||0) >= 6) return false;
   ST_FOR_BRANCH = st;
@@ -943,12 +943,21 @@ function monthProfitTo(bid, date){
 
 /* ---------- المصروفات والرواتب والعمولات ---------- */
 const EXP_NAME = { exp:'مصروف', sal:'راتب', comm:'عمولة' };
+const EXP_ACCOUNTS = { 'المصروفات':'exp', 'مصروفات':'exp', 'الرواتب':'sal', 'رواتب':'sal', 'العمولات':'comm', 'عمولات':'comm' };
 function expRows(bid, ym){
   return (S.expenses||[]).filter(r=>r.b===bid && String(r.d||'').slice(0,7)===ym);
 }
 function expTotals(bid, ym){
   const out = { exp:0, sal:0, comm:0 };
   expRows(bid, ym).forEach(r=>{ const k = (r.t==='sal'||r.t==='comm') ? r.t : 'exp'; out[k] += num(r.a); });
+  /* سندات الدفع/القبض على حسابات المصروفات والرواتب والعمولات */
+  Object.keys(S.days||{}).forEach(k=>{
+    const d = S.days[k];
+    if(!d || d.b!==bid) return;
+    if(String(d.d||'').slice(0,7)!==ym) return;
+    const v = d.expV || {};
+    out.exp += num(v.exp); out.sal += num(v.sal); out.comm += num(v.comm);
+  });
   return out;
 }
 /* ---------- بطاقات جو ---------- */
@@ -1164,7 +1173,7 @@ function accountNames(){
   (d.cust||[]).forEach(r=>{ if(r.l) set.push(r.l); });
   (d.supp||[]).forEach(r=>{ if(r.l) set.push(r.l); });
   set.push(b.id==='huawei' ? 'هواتف' : 'هواوى');
-  ['هواوى','هارون','حسين','منصور','مشارى','ابوخالد','خالد','احمد','خضرى','عبدالرحمن','جو','سوا','زين','عبدالله'].forEach(n=>set.push(n));
+  ['هواوى','هارون','حسين','منصور','مشارى','ابوخالد','خالد','احمد','خضرى','عبدالرحمن','جو','سوا','زين','عبدالله','المصروفات'].forEach(n=>set.push(n));
   return [...new Set(set)];
 }
 function listBlock(key, rows, namePh, dis){
@@ -1342,24 +1351,6 @@ function renderSheet(){
           <span class="note">${JO_NAME[r.type]||''} ${esc(r.n||'')}<span class="side">${isBuy?('شراء '+fmt(num(r.qty)*num(r.cost))):('بيع '+fmt(num(r.qty)*num(r.price)))}</span></span>
           <button class="del" data-act="jdel" data-i="${esc(r.id)}">✕</button></div>`).join('') : '<div class="empty">مفيش حركة اليوم ده</div>'}
       </div>`;
-  } else if(ui.sheet==='exp'){
-    const rows = (S.expenses||[]).filter(r=>r.b===ui.bid && String(r.d||'').slice(0,7)===ui.date.slice(0,7)).slice().reverse();
-    body = `<div class="shead"><h3>مصروف — ${fmtDate(ui.date)}</h3><button class="x" data-act="sheet-close">✕</button></div>
-      <div class="payform">
-        <label>القيمة<input id="e-amt" inputmode="decimal" placeholder="0"></label>
-        <label>النوع<select id="e-type">
-          <option value="exp">مصروف</option>
-          <option value="sal">راتب</option>
-          <option value="comm">عمولة</option>
-        </select></label>
-        <label class="full">البيان<input id="e-note" placeholder="البيان"></label>
-      </div>
-      <button class="btn pri full" data-act="esave" style="margin-top:12px">تسجيل</button>
-      <div class="vlist" style="margin-top:14px">
-        ${rows.length ? rows.map(r=>`<div class="vrow"><span class="amt">${fmt(num(r.a))}</span>
-          <span class="note">${esc(EXP_NAME[r.t]||'مصروف')} ${esc(r.n||'')}<span class="side">${fmtDate(r.d)}</span></span>
-          <button class="del" data-act="edel" data-i="${esc(r.id)}">✕</button></div>`).join('') : '<div class="empty">مفيش حاجة الشهر ده</div>'}
-      </div>`;
   } else if(ui.sheet==='pay'){
     const isIn = (ui.payType==='in');
     const names = accountNames();
@@ -1369,6 +1360,9 @@ function renderSheet(){
         <label>الحساب<input id="p-acc" list="accs" placeholder="اسم الحساب"></label>
         <datalist id="accs">${names.map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>
         <label class="full">البيان<input id="p-note" placeholder="البيان"></label>
+      </div>
+      <div class="lrow" style="gap:6px;margin:8px 0 2px">
+        <button class="btn sm" data-act="accset" data-a="المصروفات" style="flex:1">المصروفات</button>
       </div>
       <div class="hintline" style="padding:2px 2px 10px">${isIn?'فلوس داخلة للصندوق من الحساب ده':'فلوس خارجة من الصندوق للحساب ده'}</div>
       <button class="btn pri full" data-act="paysave">تسجيل السند</button>`;
@@ -1473,6 +1467,7 @@ function addVoucher(){
 function targetFor(d, name, bid){
   if(name===CASH_NAME) return {k:'cash'};
   if(name==='جو') return {k:'jo', name};
+  if(EXP_ACCOUNTS[name]) return {k:'exp', name};
   const b = branchById(bid||ui.bid);
   /* حساب الفرع التاني: مش صف عميل عادي — بيتسجل في خانة التسوية */
   const interName = (b.id==='huawei') ? 'هواتف' : 'هواوى';
@@ -1507,6 +1502,13 @@ function postTarget(d, t, delta){
     return;
   }
   if(t.k==='jo'){ d.joPay = num(d.joPay) + delta; return; }
+  if(t.k==='exp'){
+    const tp = EXP_ACCOUNTS[t.name] || 'exp';
+    d.expV = d.expV || {};
+    const v = num(d.expV[tp]) + delta;
+    if(Math.abs(v) < 0.005) delete d.expV[tp]; else d.expV[tp] = v;
+    return;
+  }
   if(t.k==='cust'){
     const r = (d.cust||[]).find(x=>x.l===t.name);
     if(r){ r.a = num(r.a) + delta; return; }
@@ -1719,13 +1721,8 @@ function renderDay(){
     </div>
   </div>`;
 
-  const extraCard = `
-  <div class="lrow" style="gap:8px;padding:0 2px 4px">
-    <button class="btn" data-act="expopen" style="flex:1" ${dis}>مصروف / راتب / عمولة</button>
-  </div>`;
-
   byId('view').innerHTML = head + walletCard + joCard + cashCard + simCard
-    + moveCard('cust') + moveCard('supp') + sharedCard + extraCard + resultCard;
+    + moveCard('cust') + moveCard('supp') + sharedCard + resultCard;
   updateDayNumbers();
 }
 function valIn(v){ return (v===null||v===undefined||v==='') ? '' : String(v); }
@@ -2130,7 +2127,7 @@ document.addEventListener('click', ev=>{
   }
   if(act==='openlog'){ ui.tab='log'; renderAll(); window.scrollTo(0,0); return; }
   if(act==='pay'){ ui.payType = el.dataset.t; ui.sheet='pay'; renderSheet(); return; }
-  if(act==='expopen'){ ui.sheet='exp'; renderSheet(); return; }
+  if(act==='accset'){ const i=byId('p-acc'); if(i){ i.value = el.dataset.a; } return; }
   if(act==='jobuy'){ ui.joType='buy'; ui.sheet='jo'; renderSheet(); return; }
   if(act==='josell'){ ui.joType='sell'; ui.sheet='jo'; renderSheet(); return; }
   if(act==='jsave'){
@@ -2169,17 +2166,6 @@ document.addEventListener('click', ev=>{
     return toast('اتشال الرقم السري');
   }
   if(act==='pinsave'){ saveState(); renderSettings(); return; }
-  if(act==='esave'){
-    const amt = Math.abs(evalNum(byId('e-amt').value) || 0);
-    const tp = (byId('e-type').value||'exp');
-    const note = (byId('e-note').value||'').trim();
-    if(!amt) return toast('اكتب القيمة');
-    S.expenses = S.expenses || [];
-    S.expenses.push({ id:'e'+Date.now().toString(36), b:ui.bid, d:ui.date, t:tp, a:amt, n:note });
-    getDay(ui.bid, ui.date, true);
-    saveState(); ui.sheet=null; renderSheet(); renderAll();
-    return toast('اتسجل');
-  }
   if(act==='edel'){
     if(!pinGate(el)) return;
     const id = el.dataset.i;
