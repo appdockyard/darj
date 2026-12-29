@@ -409,7 +409,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.28';
+const APP_VERSION = '1.9.29';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -648,6 +648,7 @@ function migrateBlankCloses(st){
   Object.keys(days).forEach(k=>{
     const d = days[k];
     if(!d || !d.close) return;
+    if(d.nochg) delete d.nochg;                  /* الزر مطفّى افتراضياً */
     if(!isBlank(d.ledgerRef)) return;            /* أيام الشيت المستوردة تفضل زي ما هي */
     const anyTop = Object.keys(d.top||{}).some(w=>num(d.top[w])!==0);
     const anySold = Object.keys(d.sold||{}).some(w=>num(d.sold[w])!==0);
@@ -660,6 +661,7 @@ function migrateBlankCloses(st){
     const allPrefilled = ws.every(w=>Math.abs(num(d.close[w]) - num((d.open||{})[w])) < 0.005);
     if(!allPrefilled) return;                     /* فيه رصيد مختلف = مكتوب بإيده */
     d.close = {};
+    delete d.nochg;
     changed = true;
   });
   return changed;
@@ -1592,6 +1594,7 @@ function tidyDay(d){
   if(d.cust) d.cust = d.cust.filter(r=>!(r.auto && Math.abs(num(r.a))<0.005));
   if(d.vouchers && !d.vouchers.length) delete d.vouchers;
   if(d.blankW && !Object.keys(d.blankW).length) delete d.blankW;
+  if(d.nochg && !Object.keys(d.nochg).length) delete d.nochg;
 }
 const AUTO_CLOSE = {};   /* أرصدة اتولدت من سند على رصيد فاضي (بترجع فاضية لما السند يتشال) */
 function postTarget(d, t, delta){
@@ -1672,7 +1675,7 @@ function renderDay(){
   const simNets = [];
   b.wallets.forEach(w=>(w.sims||[]).forEach(n=>{ if(simNets.indexOf(n)<0) simNets.push(n); }));
   const rows = b.wallets.map(w=>{
-    const isNo = !isBlank((d.close||{})[w.id]) && num(d.close[w.id])===num(d.open[w.id]) && num(d.top[w.id])===0;
+    const isNo = !!(d.nochg && d.nochg[w.id]);   /* مطفية دايماً إلا لو هو ضغطها */
     const hasOpen = !isBlank(d.open[w.id]);
     const capVal = isBlank(d.ledgerRef) ? Math.abs(num(sw.typed)) : num(d.capMove);
     const xferRow = (isPhonesView && w.id==='p3') ? `<tr class="xferrow">
@@ -2375,15 +2378,17 @@ document.addEventListener('click', ev=>{
   if(act==='nochg'){
     if(locked()) return;
     const d = day(), w = el.dataset.w;
-    const isNo = !isBlank((d.close||{})[w]) && num(d.close[w])===num(d.open[w]) && num(d.top[w])===0;
-    if(isNo){ delete d.close[w]; delete d.top[w]; }
-    else { d.close[w] = num(d.open[w]); d.top[w] = 0; }
+    d.nochg = d.nochg || {};
+    const on = !!d.nochg[w];
+    if(on){ delete d.nochg[w]; delete d.close[w]; delete d.top[w]; }
+    else { d.nochg[w] = 1; d.close[w] = num(d.open[w]); d.top[w] = 0; }
     saveState(); renderDay(); return;
   }
   if(act==='all-nochg'){
     if(locked()) return;
     const d = day();
-    b.wallets.forEach(w=>{ d.close[w.id] = num(d.open[w.id]); d.top[w.id] = 0; });
+    d.nochg = d.nochg || {};
+    b.wallets.forEach(w=>{ d.nochg[w.id] = 1; d.close[w.id] = num(d.open[w.id]); d.top[w.id] = 0; });
     saveState(); renderDay(); toast('تم: كل المحافظ بدون حركة'); return;
   }
   if(act==='eq'){
