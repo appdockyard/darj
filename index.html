@@ -409,7 +409,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.33';
+const APP_VERSION = '1.9.34';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -1176,10 +1176,12 @@ function monthData(bid, ym){
   /* كل ريال بينقص الفايدة مرة واحدة:
      العمولة والراتب محسوبين أصلاً (عمولات الشرائح + خانة رواتب الشهر)، فالسند اللي بيدفعهم
      ماينقصش تاني — بناخد الأكبر بين المحسوب والسندات. المصروفات بتتضاف عادي. */
-  /* المعادلات زي ما هي: سندات المصروفات/الرواتب/العمولات بتتضاف على بنودها
-     وبتنقص من الفايدة بالمعادلة الأصلية (وكمان بتطلع الكاش من الصندوق). */
-  const comm = commCalc + ex.comm + num(vx.comm);
-  const sal = num(rec.salaries) + ex.sal + num(vx.sal);
+  /* القاعدة: كل ريال يطلع من الصندوق لازم ينقص الفايدة بنفس المقدار، لكن مرة واحدة بس.
+     - المصروفات: بتتضاف كاملة (مافيش لها بند محسوب قبل كده).
+     - العمولات: محسوبة أصلاً من الشرائح في الشيت، فالسند بيغطيها — بناخد الأكبر.
+     - الرواتب: نفس الكلام مع خانة «رواتب الشهر». */
+  const comm = Math.max(commCalc + ex.comm, num(vx.comm));
+  const sal = Math.max(num(rec.salaries) + ex.sal, num(vx.sal));
   const exp = ex.exp + num(vx.exp);
   const override = isBlank(rec.netOverride) ? null : num(rec.netOverride);
   const net = override === null ? (total - comm - sal - exp) : override;
