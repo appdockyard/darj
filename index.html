@@ -146,8 +146,21 @@ input.n.neg{color:var(--bad)}
 .payform{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .payform label{display:block;font-size:12px;color:var(--muted)}
 .payform label.full{grid-column:1/-1}
-.payform input{width:100%;margin-top:4px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
+.btn.full{width:100%;display:block}
+.payform input,.payform select{width:100%;margin-top:4px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
   border-radius:9px;padding:9px 10px;font-size:15px;font-family:inherit}
+.acc{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;overflow:hidden}
+.acch{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;background:transparent;border:0;
+  padding:13px 14px;font:inherit;font-size:14px;font-weight:700;color:var(--ink);text-align:start}
+.acch .arw{color:var(--muted);font-size:16px;line-height:1;transition:transform .16s}
+.acc.on .acch .arw{transform:rotate(-90deg)}
+.accb{display:none;padding:0 14px 14px}
+.acc.on .accb{display:block}
+.accb .set:first-child{padding-top:2px}
+.pinbox{display:flex;gap:8px;align-items:center}
+.pinbox input{flex:1;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;
+  padding:10px 12px;font-size:17px;letter-spacing:3px;text-align:center;font-family:inherit}
+.lockmsg{font-size:13px;color:var(--muted);padding:4px 2px 12px}
 .cnt{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:11px;padding:6px 7px;background:var(--card)}
 .cnt .nm{flex:1;font-size:12.5px;line-height:1.25;min-width:0;overflow:hidden;display:flex;align-items:center;gap:4px}
 .cnt .nm b{flex:1;min-width:0}
@@ -394,7 +407,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.16';
+const APP_VERSION = '1.9.17';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -454,7 +467,8 @@ const HIST = {
 function defaultState(){
   return {
     v: 5, seedId: SEED_ID, userTouched: false,
-    settings: { theme:'auto', simRate: SIM_RATE_DEFAULT },
+    settings: { theme:'auto', simRate: SIM_RATE_DEFAULT, pin:'', pinSalt:'' },
+    expenses: [], jo: { buys:[], sells:[] },
     branches: [
       { id:'phones', name:'هواتف 1', capital:35000,
         wallets:[
@@ -582,7 +596,7 @@ function migrateVouchers(st){
   return n;
 }
 let S = null;
-/* 1.9.16: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
+/* 1.9.17: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
 function migrateSharedSign(st){
   if((st.v||0) >= 6) return false;
   ST_FOR_BRANCH = st;
@@ -613,6 +627,12 @@ function loadState(){
   try{
     st.settings = st.settings || {theme:'auto', simRate:SIM_RATE_DEFAULT};
     if(!st.settings.simRate) st.settings.simRate = SIM_RATE_DEFAULT;
+    if(st.settings.pin == null) st.settings.pin = '';
+    if(st.settings.pinSalt == null) st.settings.pinSalt = '';
+    if(!Array.isArray(st.expenses)) st.expenses = [];
+    if(!st.jo || typeof st.jo !== 'object') st.jo = { buys:[], sells:[] };
+    if(!Array.isArray(st.jo.buys)) st.jo.buys = [];
+    if(!Array.isArray(st.jo.sells)) st.jo.sells = [];
     st.days = st.days || {}; st.months = st.months || {};
     if(!Object.keys(st.months).length) seedHistory(st);
   }catch(e){}
@@ -767,7 +787,10 @@ function calcDay(branch, day, ctx){
   let simCarT = 0;  Object.keys(day.simC||{}).forEach(k=>{ simCarT += num(day.simC[k]); });
   const simRate = num((S && S.settings && S.settings.simRate) || SIM_RATE_DEFAULT);
   const simComm = simCount * simRate;
+  const jd = joDay(branch.id, day.d);
+  let joCost = 0; JO_TYPES.forEach(tp=>{ joCost += num((jd.sellQ||{})[tp]) * joAvg(branch.id, tp); });
   return { cost, sold, openT, topT, closeT, costT, soldT, costBaseT, soldBaseT, interC, interS, capTop,
+           joBuy: jd.buyCost, joSell: jd.sellMoney, joCost, joPay: num(day.joPay), joBuyQ: jd.buyQ, joSellQ: jd.sellQ,
            margin: soldT - costT, custT, custOtherT, suppT, suppOtherT, dailyT, sadadT,
            swapT, custExtra, adjC, adjS, cashAdj: num(day.cashAdj), exCost: capCost, exSold: capSold,
            simCount, simCarT, simComm };
@@ -779,6 +802,7 @@ function buildSeries(bid){
   const days = branchDays(bid);
   const out = {};
   let ledger = null, prevCust = 0, prevSupp = 0, prevAssets = 0, first = true;
+  let joDebt = 0; const joQty = { '3':0, '6':0, '12':0 };
   const isPhones = (bid !== 'huawei');
   days.forEach(day=>{
     const sw = swapFor(day.d);
@@ -795,13 +819,18 @@ function buildSeries(bid){
              : (num(b.capital) - t.openT - t.custT + t.suppT);
     }
     ledger = ledger - t.topT + t.soldBaseT + t.dailyT + t.sadadT + 2*t.capTop
-             + (isPhones ? num(ctx.transfer) : 0) + t.cashAdj;   /* حركة حساب يوزر سوا = كاش */
+             + (isPhones ? num(ctx.transfer) : 0) + t.cashAdj + num(t.joSell) - num(t.joPay);   /* حركة حساب يوزر سوا = كاش */
     if(!isBlank(day.ledgerRef)) ledger = num(day.ledgerRef) + t.cashAdj;   /* أيام مستوردة: كاش الصندوق زي الشيت + قيودها */
     const pc = t.custOtherT - t.interC, ps = t.suppOtherT - t.interS;
     if(first){ prevCust = pc; prevSupp = ps; first = false; }
     /* حركة حساب يوزر سوا بين الفرعين مش ربح ولا خسارة: بتتقفل مع الكاش */
-    const assets = ledger + t.closeT + t.custT - t.suppT;
-    const flowProfit = t.margin + t.dailyT + t.sadadT + (pc - prevCust) - (ps - prevSupp);
+    /* بطاقات جو: الشحن آجل على المورد، والمتبقي في الدرج أصل، والمباع كاش */
+    joDebt += num(t.joBuy) - num(t.joPay);
+    JO_TYPES.forEach(tp=>{ joQty[tp] += num((t.joBuyQ||{})[tp]) - num((t.joSellQ||{})[tp]); });
+    let joStock = 0; JO_TYPES.forEach(tp=>{ joStock += joQty[tp] * joAvg(bid, tp); });
+    const assets = ledger + t.closeT + t.custT - t.suppT + joStock - joDebt;
+    const flowProfit = t.margin + t.dailyT + t.sadadT + (pc - prevCust) - (ps - prevSupp)
+                       + (num(t.joSell) - num(t.joCost));
     /* أيام الشيت: فايدة اليوم = فرق إجمالي الربح */
     const profitDay = isBlank(day.ledgerRef)
       ? flowProfit
@@ -912,6 +941,98 @@ function monthProfitTo(bid, date){
   return tot;
 }
 
+/* ---------- المصروفات والرواتب والعمولات ---------- */
+const EXP_NAME = { exp:'مصروف', sal:'راتب', comm:'عمولة' };
+function expRows(bid, ym){
+  return (S.expenses||[]).filter(r=>r.b===bid && String(r.d||'').slice(0,7)===ym);
+}
+function expTotals(bid, ym){
+  const out = { exp:0, sal:0, comm:0 };
+  expRows(bid, ym).forEach(r=>{ const k = (r.t==='sal'||r.t==='comm') ? r.t : 'exp'; out[k] += num(r.a); });
+  return out;
+}
+/* ---------- بطاقات جو ---------- */
+const JO_TYPES = ['3','6','12'];
+const JO_NAME = { '3':'3 شهور', '6':'6 شهور', '12':'سنة' };
+function joAvg(bid, type){
+  let q=0, c=0;
+  (S.jo.buys||[]).forEach(r=>{
+    if(bid && r.b!==bid) return;
+    if(r.type!==type) return;
+    q += num(r.qty); c += num(r.qty)*num(r.cost);
+  });
+  return q ? c/q : 0;
+}
+function joDay(bid, date){
+  const buyQ = {}, sellQ = {};
+  let buyCost = 0, sellMoney = 0;
+  (S.jo.buys||[]).forEach(r=>{
+    if(r.b!==bid || r.d!==date) return;
+    const q = num(r.qty); buyQ[r.type] = (buyQ[r.type]||0) + q; buyCost += q*num(r.cost);
+  });
+  (S.jo.sells||[]).forEach(r=>{
+    if(r.b!==bid || r.d!==date) return;
+    const q = num(r.qty); sellQ[r.type] = (sellQ[r.type]||0) + q; sellMoney += q*num(r.price);
+  });
+  return { buyQ, sellQ, buyCost, sellMoney };
+}
+/* رصيد البطاقات + المستحق لجو + ربح البطاقات (فرع واحد أو الكل) */
+function joState(bid){
+  const qty = { '3':0, '6':0, '12':0 };
+  let bought = 0, sold = 0, soldCost = 0;
+  (S.jo.buys||[]).forEach(r=>{
+    if(bid && r.b!==bid) return;
+    const q = num(r.qty);
+    bought += q*num(r.cost);
+    if(qty[r.type]!=null) qty[r.type] += q;
+  });
+  (S.jo.sells||[]).forEach(r=>{
+    if(bid && r.b!==bid) return;
+    const q = num(r.qty);
+    sold += q*num(r.price);
+    soldCost += q*joAvg(bid, r.type);
+    if(qty[r.type]!=null) qty[r.type] -= q;
+  });
+  let paid = 0;
+  Object.keys(S.days||{}).forEach(k=>{
+    const d = S.days[k];
+    if(!d) return;
+    if(bid && d.b!==bid) return;
+    paid += num(d.joPay);
+  });
+  return { qty, bought, sold, soldCost, paid, debt: bought - paid, profit: sold - soldCost };
+}
+
+/* ---------- الرقم السري ---------- */
+function pinHash(pin){
+  const str = String(pin||'')+'|'+(S.settings.pinSalt||'');
+  let h = 2166136261;
+  for(let i=0;i<str.length;i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h>>>0).toString(36);
+}
+function pinSet(){ return !!(S.settings && S.settings.pin); }
+function pinOK(){ return !pinSet() || ui.pinOk === true; }
+function askPin(cb){
+  ui.pinCb = cb || null; ui.pinEl = ui.pinEl || null;
+  ui.sheet = 'pin'; renderSheet();
+  setTimeout(()=>{ const i=byId('pin-in'); if(i) i.focus(); }, 60);
+}
+function pinGate(el){
+  if(pinOK()) return true;
+  ui.pinEl = el; askPin(()=>{ ui.pinOk = true; const e2 = ui.pinEl; ui.pinEl = null; if(e2) e2.click(); });
+  return false;
+}
+function doPin(){
+  const inp = byId('pin-in'); if(!inp) return;
+  const v = String(inp.value||'').trim();
+  if(!v) return toast('اكتب الرقم السري');
+  if(pinHash(v) !== S.settings.pin){ inp.value=''; return toast('الرقم السري غلط'); }
+  ui.pinOk = true;
+  const cb = ui.pinCb; ui.pinCb = null;
+  ui.sheet = null; renderSheet(); renderAll();
+  if(cb) cb();
+}
+
 /* ملخص الشهر لفرع */
 function monthData(bid, ym){
   const b = branchById(bid);
@@ -920,22 +1041,25 @@ function monthData(bid, ym){
   const days = branchDays(bid).filter(d=>d.d.slice(0,7) === ym);
   if(!days.length && rec.manual){
     const m = rec.manual;
-    return { manual:true, total:m.total, net:m.net, sal:m.sal, comm:m.comm,
+    return { manual:true, total:m.total, net:m.net, sal:m.sal, comm:m.comm, exp:0, commCalc:m.comm,
              end: num(b.capital) + num(m.total), sim: m.sim || {}, count:0 };
   }
   const ser = buildSeries(bid);
-  let total = 0, comm = 0, cnt = 0;
+  let total = 0, commCalc = 0, cnt = 0;
   const sim = {};
   days.forEach(d=>{
     const r = ser[d.d]; if(!r) return;
-    total += r.profitDay; comm += r.t.simComm; cnt++;
+    total += r.profitDay; commCalc += r.t.simComm; cnt++;
     Object.keys(d.simC||{}).forEach(k=>{ if(num(d.simC[k])) sim[k] = (sim[k]||0) + num(d.simC[k]); });
   });
-  const sal = num(rec.salaries);
+  const ex = expTotals(bid, ym);
+  const comm = commCalc + ex.comm;
+  const sal = num(rec.salaries) + ex.sal;
+  const exp = ex.exp;
   const override = isBlank(rec.netOverride) ? null : num(rec.netOverride);
-  const net = override === null ? (total - comm - sal) : override;
-  const totalOut = override === null ? total : (net + comm + sal);
-  return { manual:false, total:totalOut, computed:total, net, sal, comm, end: num(b.capital) + totalOut, sim, count:cnt, override };
+  const net = override === null ? (total - comm - sal - exp) : override;
+  const totalOut = override === null ? total : (net + comm + sal + exp);
+  return { manual:false, total:totalOut, computed:total, net, sal, comm, exp, commCalc, end: num(b.capital) + totalOut, sim, count:cnt, override };
 }
 
 /* شهور السنة المتاحة */
@@ -968,7 +1092,7 @@ function reportText(b, day, r){
 }
 
 /* ===================== واجهة ===================== */
-const ui = { sheet:null, listTab:'cust', tab:'day', bid:null, date:todayISO(), year:new Date().getFullYear(), openMonth:null };
+const ui = { sheet:null, listTab:'cust', tab:'day', bid:null, date:todayISO(), year:new Date().getFullYear(), openMonth:null, acc:null, pinOk:false, pinCb:null, pinEl:null };
 const $ = s => document.querySelector(s);
 const byId = id => document.getElementById(id);
 
@@ -1194,7 +1318,49 @@ function renderSheet(){
   const d = getDay(ui.bid, ui.date, false) || emptyDay(ui.bid, ui.date);
   const dis = d.locked ? 'disabled' : '';
   let body = '';
-  if(ui.sheet==='pay'){
+  if(ui.sheet==='pin'){
+    body = `<div class="shead"><h3>الرقم السري</h3><button class="x" data-act="sheet-close">✕</button></div>
+      <div class="payform">
+        <label class="full">الرقم السري<input id="pin-in" type="tel" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••"></label>
+      </div>
+      <button class="btn pri full" data-act="pindone" style="margin-top:12px">تأكيد</button>`;
+  } else if(ui.sheet==='jo'){
+    const isBuy = (ui.joType === 'buy');
+    const list = (isBuy ? (S.jo.buys||[]) : (S.jo.sells||[])).filter(r=>r.b===ui.bid && r.d===ui.date).slice().reverse();
+    body = `<div class="shead"><h3>${isBuy?'شراء بطاقات جو':'بيع بطاقات جو'} — ${fmtDate(ui.date)}</h3><button class="x" data-act="sheet-close">✕</button></div>
+      <div class="payform">
+        <label>الصنف<select id="j-type">
+          ${JO_TYPES.map(tp=>`<option value="${tp}">${JO_NAME[tp]}</option>`).join('')}
+        </select></label>
+        <label>العدد<input id="j-qty" inputmode="numeric" value="1"></label>
+        <label>${isBuy?'سعر الشراء':'سعر البيع'} للبطاقة<input id="j-price" inputmode="decimal" placeholder="0"></label>
+        <label class="full">ملاحظة<input id="j-note" placeholder="ملاحظة"></label>
+      </div>
+      <button class="btn pri full" data-act="jsave" data-t="${isBuy?'buy':'sell'}" style="margin-top:12px">تسجيل ${isBuy?'الشراء':'البيع'}</button>
+      <div class="vlist" style="margin-top:14px">
+        ${list.length ? list.map(r=>`<div class="vrow"><span class="amt">${fmt(num(r.qty))}</span>
+          <span class="note">${JO_NAME[r.type]||''} ${esc(r.n||'')}<span class="side">${isBuy?('شراء '+fmt(num(r.qty)*num(r.cost))):('بيع '+fmt(num(r.qty)*num(r.price)))}</span></span>
+          <button class="del" data-act="jdel" data-i="${esc(r.id)}">✕</button></div>`).join('') : '<div class="empty">مفيش حركة اليوم ده</div>'}
+      </div>`;
+  } else if(ui.sheet==='exp'){
+    const rows = (S.expenses||[]).filter(r=>r.b===ui.bid && String(r.d||'').slice(0,7)===ui.date.slice(0,7)).slice().reverse();
+    body = `<div class="shead"><h3>مصروف — ${fmtDate(ui.date)}</h3><button class="x" data-act="sheet-close">✕</button></div>
+      <div class="payform">
+        <label>القيمة<input id="e-amt" inputmode="decimal" placeholder="0"></label>
+        <label>النوع<select id="e-type">
+          <option value="exp">مصروف</option>
+          <option value="sal">راتب</option>
+          <option value="comm">عمولة</option>
+        </select></label>
+        <label class="full">البيان<input id="e-note" placeholder="البيان"></label>
+      </div>
+      <button class="btn pri full" data-act="esave" style="margin-top:12px">تسجيل</button>
+      <div class="vlist" style="margin-top:14px">
+        ${rows.length ? rows.map(r=>`<div class="vrow"><span class="amt">${fmt(num(r.a))}</span>
+          <span class="note">${esc(EXP_NAME[r.t]||'مصروف')} ${esc(r.n||'')}<span class="side">${fmtDate(r.d)}</span></span>
+          <button class="del" data-act="edel" data-i="${esc(r.id)}">✕</button></div>`).join('') : '<div class="empty">مفيش حاجة الشهر ده</div>'}
+      </div>`;
+  } else if(ui.sheet==='pay'){
     const isIn = (ui.payType==='in');
     const names = accountNames();
     body = `<div class="shead"><h3>${isIn?'سند قبض':'سند دفع'}</h3><button class="x" data-act="sheet-close">✕</button></div>
@@ -1306,6 +1472,7 @@ function addVoucher(){
 /* حسابات مش أشخاص: تفضل في خانة التسوية بدل ما تتحول لصف عميل */
 function targetFor(d, name, bid){
   if(name===CASH_NAME) return {k:'cash'};
+  if(name==='جو') return {k:'jo', name};
   const b = branchById(bid||ui.bid);
   /* حساب الفرع التاني: مش صف عميل عادي — بيتسجل في خانة التسوية */
   const interName = (b.id==='huawei') ? 'هواتف' : 'هواوى';
@@ -1339,6 +1506,7 @@ function postTarget(d, t, delta){
     if(t.blank && Math.abs(v)<0.005) delete d.close[t.id]; else d.close[t.id] = v;
     return;
   }
+  if(t.k==='jo'){ d.joPay = num(d.joPay) + delta; return; }
   if(t.k==='cust'){
     const r = (d.cust||[]).find(x=>x.l===t.name);
     if(r){ r.a = num(r.a) + delta; return; }
@@ -1536,8 +1704,28 @@ function renderDay(){
     <button class="btn" data-act="lock">${locked?'فتح اليوم':'قفل اليوم'}</button>
   </div>`;
 
-  byId('view').innerHTML = head + walletCard + cashCard + simCard
-    + moveCard('cust') + moveCard('supp') + sharedCard + resultCard;
+  const jst = joState(ui.bid);
+  const joCard = `
+  <div class="card">
+    <div class="chead"><h2>بطاقات جو</h2><span class="hint">آجل على المورد جو</span></div>
+    <div class="cbody">
+      ${JO_TYPES.map(tp=>`<div class="resrow"><span>${JO_NAME[tp]}</span><b>${fmt(jst.qty[tp])} بطاقة</b></div>`).join('')}
+      <div class="resrow"><span>مستحق لجو</span><b>${fmt(jst.debt)}</b></div>
+      <div class="resrow"><span>ربح البطاقات</span><b class="${clsFor(jst.profit)}">${fmt(jst.profit)}</b></div>
+      <div class="lrow" style="gap:8px;margin-top:10px">
+        <button class="btn" data-act="jobuy" style="flex:1" ${dis}>شراء</button>
+        <button class="btn pri" data-act="josell" style="flex:1" ${dis}>بيع</button>
+      </div>
+    </div>
+  </div>`;
+
+  const extraCard = `
+  <div class="lrow" style="gap:8px;padding:0 2px 4px">
+    <button class="btn" data-act="expopen" style="flex:1" ${dis}>مصروف / راتب / عمولة</button>
+  </div>`;
+
+  byId('view').innerHTML = head + walletCard + joCard + cashCard + simCard
+    + moveCard('cust') + moveCard('supp') + sharedCard + extraCard + resultCard;
   updateDayNumbers();
 }
 function valIn(v){ return (v===null||v===undefined||v==='') ? '' : String(v); }
@@ -1647,10 +1835,10 @@ function renderSum(t, r){
 function renderMonth(){
   const b = branchById(ui.bid);
   const months = yearMonths(ui.bid, ui.year);
-  let yTotal=0, yComm=0, ySal=0, yNet=0;
+  let yTotal=0, yComm=0, ySal=0, yNet=0, yExp=0;
   const rows = months.map(ym=>{
     const m = monthData(ui.bid, ym);
-    yTotal+=m.total; yComm+=m.comm; ySal+=m.sal; yNet+=m.net;
+    yTotal+=m.total; yComm+=m.comm; ySal+=m.sal; yNet+=m.net; yExp+=num(m.exp);
     const simTotal = Object.keys(m.sim||{}).reduce((a,k)=>a+num(m.sim[k]),0);
     const carrierRows = Object.keys(m.sim||{}).filter(k=>num(m.sim[k])).map(k=>
       `<div><span>${esc(k)}</span><b>${fmt(m.sim[k])}</b></div>`).join('');
@@ -1666,6 +1854,7 @@ function renderMonth(){
         <div><span>اجمالي الفائدة</span><b class="${clsFor(m.total)}">${fmt(m.total)}</b></div>
         <div><span>عمولات</span><b>${fmt(m.comm)}</b></div>
         <div><span>رواتب</span><b>${fmt(m.sal)}</b></div>
+        <div><span>مصروفات</span><b>${fmt(num(m.exp))}</b></div>
         <div><span>صافي الفائدة</span><b class="${clsFor(m.net)}">${fmt(m.net)}</b></div>
       </div>
       ${carrierRows?`<div class="mgrid" style="border-top:1px dashed var(--line)">${carrierRows}
@@ -1677,7 +1866,12 @@ function renderMonth(){
         <div><label style="font-size:12px;color:var(--muted);display:block;margin-bottom:5px">صافي الفائدة (يدوي)</label>
         <input type="number" inputmode="decimal" data-act="net" data-ym="${ym}" value="${m.override===null?'':num(m.override)}" placeholder="محسوب من الأيام"
           style="width:100%;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px 11px;font-size:15px;font-family:inherit"></div>
-      </div>`}
+      </div>
+      ${expRows(ui.bid, ym).length ? `<div class="vlist" style="padding:0 13px 12px">
+        ${expRows(ui.bid, ym).map(r=>`<div class="vrow"><span class="amt">${fmt(num(r.a))}</span>
+          <span class="note">${esc(EXP_NAME[r.t]||'مصروف')} ${esc(r.n||'')}<span class="side">${fmtDate(r.d)}</span></span>
+          <button class="del" data-act="edel" data-i="${esc(r.id)}">✕</button></div>`).join('')}
+      </div>` : ''}`}
     </details>`;
   }).join('');
 
@@ -1694,10 +1888,11 @@ function renderMonth(){
         <div><span>صافي الفائدة</span><b class="${clsFor(yNet)}">${fmt(yNet)}</b></div>
         <div><span>عمولات</span><b>${fmt(yComm)}</b></div>
         <div><span>رواتب</span><b>${fmt(ySal)}</b></div>
+        <div><span>مصروفات</span><b>${fmt(yExp)}</b></div>
       </div>
     </div>
     <div class="card">${rows || '<div class="empty" style="padding:16px 13px">لا توجد شهور مسجلة</div>'}</div>
-    <div class="hintline">اجمالي الفائدة = صافي + رواتب + عمولات. نهاية الشهر = رأس المال + اجمالي الفائدة.</div>`;
+    <div class="hintline">اجمالي الفائدة = صافي + رواتب + عمولات + مصروفات. نهاية الشهر = رأس المال + اجمالي الفائدة.</div>`;
   byId('sum').style.display='none';
 }
 
@@ -1728,18 +1923,33 @@ function renderLog(){
 }
 
 /* ---------- شاشة الإعدادات ---------- */
+function accCard(id, title, inner){
+  const on = (ui.acc === id);
+  return `<div class="acc ${on?'on':''}">
+    <button class="acch" data-act="acc" data-a="${id}"><span>${title}</span><span class="arw">‹</span></button>
+    <div class="accb">${inner}</div>
+  </div>`;
+}
 function renderSettings(){
   const b = branchById(ui.bid);
-  byId('view').innerHTML = `
-    <div class="card">
-      <div class="chead"><h2>الفرع الحالي</h2></div>
+  if(pinSet() && !pinOK()){
+    byId('view').innerHTML = `
+      <div class="card">
+        <div class="chead"><h2>الإعدادات مقفولة</h2></div>
+        <div class="set">
+          <div class="lockmsg">ادخل الرقم السري عشان تعدّل أي إعداد.</div>
+          <button class="btn pri wide" data-act="unlock">ادخل الرقم السري</button>
+        </div>
+      </div>`;
+    byId('sum').style.display='none';
+    return;
+  }
+  const branchCard = `
       <div class="set"><label>اسم الفرع</label>
         <input type="text" data-act="bname" value="${esc(b.name)}"></div>
       <div class="set"><label>رأس المال (ر.س)</label>
-        <input type="number" inputmode="decimal" data-act="bcap" value="${num(b.capital)}"></div>
-    </div>
-    <div class="card">
-      <div class="chead"><h2>محافظ الفرع</h2><span class="hint">${b.wallets.length}</span></div>
+        <input type="number" inputmode="decimal" data-act="bcap" value="${num(b.capital)}"></div>`;
+  const walletsCard = `
       <div class="set">
         <div class="wlist">${b.wallets.map(w=>`
           <div class="wrow">
@@ -1747,22 +1957,18 @@ function renderSettings(){
             <button class="del" data-act="wdel" data-w="${w.id}">✕</button>
           </div>`).join('')}</div>
         <button class="btn sm" data-act="wadd" style="margin-top:9px">+ محفظة</button>
-      </div>
-    </div>
-    <div class="card">
-      <div class="chead"><h2>الموظفون</h2><span class="hint">للشرائح والعمولة</span></div>
+      </div>`;
+  const staffCard = `
       <div class="set">
-        <div class="wlist">${b.staff.map(s=>`
+        <div class="wlist">${b.staff.map(st=>`
           <div class="wrow">
-            <input type="text" data-act="sname" data-s="${s.id}" value="${esc(s.name)}">
-            <input type="text" data-act="scode" data-s="${s.id}" value="${esc(s.code||'')}" style="max-width:56px;text-align:center">
-            <button class="del" data-act="sdel" data-s="${s.id}">✕</button>
+            <input type="text" data-act="sname" data-s="${st.id}" value="${esc(st.name)}">
+            <input type="text" data-act="scode" data-s="${st.id}" value="${esc(st.code||'')}" style="max-width:56px;text-align:center">
+            <button class="del" data-act="sdel" data-s="${st.id}">✕</button>
           </div>`).join('')}</div>
         <button class="btn sm" data-act="sadd" style="margin-top:9px">+ موظف</button>
-      </div>
-    </div>
-    <div class="card">
-      <div class="chead"><h2>إعدادات عامة</h2></div>
+      </div>`;
+  const generalCard = `
       <div class="set"><label>عمولة الشريحة الواحدة (ر.س)</label>
         <input type="number" inputmode="decimal" data-act="simrate" value="${num(S.settings.simRate)}"></div>
       <div class="set"><label>المظهر</label>
@@ -1771,10 +1977,13 @@ function renderSettings(){
           <button class="btn sm ${S.settings.theme==='light'?'pri':''}" data-act="theme" data-t="light">فاتح</button>
           <button class="btn sm ${S.settings.theme==='dark'?'pri':''}" data-act="theme" data-t="dark">غامق</button>
         </div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="chead"><h2>النسخ الاحتياطي</h2></div>
+      </div>`;
+  const pinCard = pinSet()
+    ? `<div class="set"><div class="lockmsg">الرقم السري متسجل. الإعدادات بتقفل لما تفتح التطبيق من جديد.</div>
+         <div class="lrow"><button class="btn" data-act="pinremove" style="flex:1;color:var(--bad)">إزالة الرقم السري</button></div></div>`
+    : `<div class="set"><div class="pinbox"><input id="pin-new" type="tel" inputmode="numeric" maxlength="6" placeholder="4 لـ 6 أرقام"></div>
+         <button class="btn pri wide" data-act="pinset" style="margin-top:9px">حفظ الرقم السري</button></div>`;
+  const backupCard = `
       <div class="set">
         <div class="lrow">
           <button class="btn" data-act="export" style="flex:1">تنزيل نسخة</button>
@@ -1782,22 +1991,26 @@ function renderSettings(){
         </div>
         <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
         <div class="hintline" style="padding:10px 0 0">البيانات كلها محفوظة على الجهاز. نزّل نسخة من وقت للتاني.</div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="chead"><h2>عن التطبيق</h2></div>
+      </div>`;
+  const aboutCard = `
       <div class="set">
         <div class="resrow"><span>الإصدار</span><b>${APP_VERSION}</b></div>
         <button class="btn wide" data-act="checkupd" style="margin-top:8px">فحص التحديث</button>
-        <div class="hintline" style="padding:10px 0 0">تطبيق أوفلاين، البيانات على الجهاز، ومفيش أي حساب أو إنترنت مطلوب.</div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="chead"><h2>إعادة تعيين</h2></div>
+      </div>`;
+  const resetCard = `
       <div class="set">
         <button class="btn wide" data-act="reset" style="color:var(--bad)">مسح كل البيانات والبدء من جديد</button>
-      </div>
-    </div>`;
+      </div>`;
+
+  byId('view').innerHTML =
+      accCard('branch','الفرع الحالي', branchCard)
+    + accCard('wallets','محافظ الفرع ('+b.wallets.length+')', walletsCard)
+    + accCard('staff','الموظفون', staffCard)
+    + accCard('general','إعدادات عامة', generalCard)
+    + accCard('pin','الرقم السري', pinCard)
+    + accCard('backup','النسخ الاحتياطي', backupCard)
+    + accCard('about','عن التطبيق', aboutCard)
+    + accCard('reset','إعادة تعيين', resetCard);
   byId('sum').style.display='none';
 }
 
@@ -1917,6 +2130,64 @@ document.addEventListener('click', ev=>{
   }
   if(act==='openlog'){ ui.tab='log'; renderAll(); window.scrollTo(0,0); return; }
   if(act==='pay'){ ui.payType = el.dataset.t; ui.sheet='pay'; renderSheet(); return; }
+  if(act==='expopen'){ ui.sheet='exp'; renderSheet(); return; }
+  if(act==='jobuy'){ ui.joType='buy'; ui.sheet='jo'; renderSheet(); return; }
+  if(act==='josell'){ ui.joType='sell'; ui.sheet='jo'; renderSheet(); return; }
+  if(act==='jsave'){
+    const isBuy = (el.dataset.t==='buy');
+    const type = (byId('j-type').value||'3');
+    const qty = Math.abs(evalNum(byId('j-qty').value) || 0);
+    const price = Math.abs(evalNum(byId('j-price').value) || 0);
+    const note = (byId('j-note').value||'').trim();
+    if(!qty) return toast('اكتب العدد');
+    if(!price) return toast('اكتب السعر');
+    const row = { id:'j'+Date.now().toString(36), b:ui.bid, d:ui.date, type, qty, n:note };
+    if(isBuy){ row.cost = price; S.jo.buys.push(row); }
+    else { row.price = price; S.jo.sells.push(row); }
+    getDay(ui.bid, ui.date, true);
+    saveState(); ui.sheet=null; renderSheet(); renderAll();
+    return toast(isBuy?'اتسجل الشراء آجل على جو':'اتسجل البيع');
+  }
+  if(act==='jdel'){
+    if(!pinGate(el)) return;
+    const id = el.dataset.i;
+    S.jo.buys = (S.jo.buys||[]).filter(r=>r.id!==id);
+    S.jo.sells = (S.jo.sells||[]).filter(r=>r.id!==id);
+    saveState(); renderSheet(); renderAll(); return toast('اتحذف');
+  }
+  if(act==='pindone'){ doPin(); return; }
+  if(act==='pinset'){
+    const v = String((byId('pin-new')||{}).value||'').trim();
+    if(!/^\d{4,6}$/.test(v)) return toast('الرقم السري 4 لـ 6 أرقام');
+    S.settings.pinSalt = Math.random().toString(36).slice(2,10);
+    S.settings.pin = pinHash(v); ui.pinOk = true; saveState(); renderSettings();
+    return toast('اتحفظ الرقم السري');
+  }
+  if(act==='pinremove'){
+    if(!pinGate(el)) return;
+    S.settings.pin=''; S.settings.pinSalt=''; ui.pinOk=true; saveState(); renderSettings();
+    return toast('اتشال الرقم السري');
+  }
+  if(act==='pinsave'){ saveState(); renderSettings(); return; }
+  if(act==='esave'){
+    const amt = Math.abs(evalNum(byId('e-amt').value) || 0);
+    const tp = (byId('e-type').value||'exp');
+    const note = (byId('e-note').value||'').trim();
+    if(!amt) return toast('اكتب القيمة');
+    S.expenses = S.expenses || [];
+    S.expenses.push({ id:'e'+Date.now().toString(36), b:ui.bid, d:ui.date, t:tp, a:amt, n:note });
+    getDay(ui.bid, ui.date, true);
+    saveState(); ui.sheet=null; renderSheet(); renderAll();
+    return toast('اتسجل');
+  }
+  if(act==='edel'){
+    if(!pinGate(el)) return;
+    const id = el.dataset.i;
+    S.expenses = (S.expenses||[]).filter(r=>r.id!==id);
+    saveState(); renderSheet(); renderAll(); return toast('اتحذف');
+  }
+  if(act==='acc'){ ui.acc = (ui.acc===el.dataset.a ? null : el.dataset.a); renderSettings(); return; }
+  if(act==='unlock'){ askPin(null); return; }
   if(act==='paysave'){ savePay(); return; }
   if(act==='mvsign'){
     const kind = el.dataset.kind, name = el.dataset.c;
@@ -1971,7 +2242,9 @@ document.addEventListener('click', ev=>{
     d[k].splice(i,1); ui.editRow=null; saveState(); renderAll(); return;
   }
   if(act==='lock'){
-    const d = day(); d.locked = !d.locked; saveState(); renderDay();
+    const d0 = day();
+    if(d0.locked && !pinGate(el)) return;
+    const d = d0; d.locked = !d.locked; saveState(); renderDay();
     toast(d.locked?'تم قفل اليوم':'تم فتح اليوم'); return;
   }
   if(act==='report'){
@@ -1988,7 +2261,7 @@ document.addEventListener('click', ev=>{
   if(act==='sheet-close'){ ui.sheet=null; renderSheet(); return; }
   if(act==='listtab'){ ui.listTab = el.dataset.t; renderSheet(); return; }
   if(act==='vadd'){ addVoucher(); return; }
-  if(act==='vdel'){
+  if(act==='vdel'){ if(!pinGate(el)) return;
     const d = getDay(ui.bid, ui.date, false);
     if(!d || !d.vouchers) return;
     const v = d.vouchers[+el.dataset.i];
@@ -2003,13 +2276,13 @@ document.addEventListener('click', ev=>{
   }
   if(act==='theme'){ S.settings.theme = el.dataset.t; saveState(); applyTheme(); renderSettings(); return; }
   if(act==='wadd'){ b.wallets.push({id:'w'+Date.now(), name:'محفظة جديدة'}); saveState(); renderSettings(); return; }
-  if(act==='wdel'){
+  if(act==='wdel'){ if(!pinGate(el)) return;
     if(b.wallets.length<=1) return toast('لازم محفظة واحدة على الأقل');
     if(!confirm('حذف المحفظة؟')) return;
     b.wallets = b.wallets.filter(w=>w.id!==el.dataset.w); saveState(); renderSettings(); return;
   }
   if(act==='sadd'){ b.staff.push({id:'s'+Date.now(), name:'موظف', code:''}); saveState(); renderSettings(); return; }
-  if(act==='sdel'){ b.staff = b.staff.filter(s=>s.id!==el.dataset.s); saveState(); renderSettings(); return; }
+  if(act==='sdel'){ if(!pinGate(el)) return; b.staff = b.staff.filter(s=>s.id!==el.dataset.s); saveState(); renderSettings(); return; }
   if(act==='export'){
     const blob = new Blob([JSON.stringify(S,null,1)],{type:'application/json'});
     const a = document.createElement('a');
@@ -2018,9 +2291,9 @@ document.addEventListener('click', ev=>{
     document.body.appendChild(a); a.click(); a.remove();
     toast('تم تنزيل النسخة'); return;
   }
-  if(act==='import'){ byId('fileInput').click(); return; }
+  if(act==='import'){ if(!pinGate(el)) return; byId('fileInput').click(); return; }
   if(act==='checkupd'){ checkUpdate(true); return; }
-  if(act==='reset'){
+  if(act==='reset'){ if(!pinGate(el)) return;
     if(!confirm('مسح كل البيانات والبدء من جديد؟')) return;
     if(!confirm('متأكد؟ البيانات الحالية هتتمسح من الجهاز.')) return;
     localStorage.removeItem(LS_KEY);

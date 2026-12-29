@@ -1,4 +1,4 @@
-const CACHE = 'darj-alshahn-1.9.16';
+const CACHE = 'darj-alshahn-1.9.17';
 const ASSETS = ['./', './index.html'];
 self.addEventListener('install', e => {
   self.skipWaiting();
