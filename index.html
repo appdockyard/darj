@@ -409,7 +409,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.35';
+const APP_VERSION = '1.9.36';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -666,6 +666,34 @@ function migrateBlankCloses(st){
   });
   return changed;
 }
+function migrateExpNames(st){
+  let changed = false;
+  const days = (st && st.days) || {};
+  Object.keys(days).forEach(k=>{
+    const d = days[k]; if(!d) return;
+    const add = (name, amt)=>{ const bk = expBucketOf(name); if(!bk) return false;
+      d.expV = d.expV || {}; d.expV[bk] = num(d.expV[bk]) + num(amt); return true; };
+    if(Array.isArray(d.cust)){
+      const keep = [];
+      d.cust.forEach(r=>{ if(add(r.l, r.a)) changed = true; else keep.push(r); });
+      if(keep.length !== d.cust.length) d.cust = keep;
+    }
+    ['adjC'].forEach(key=>{
+      Object.keys(d[key]||{}).forEach(nm=>{ if(add(nm, d[key][nm])){ delete d[key][nm]; changed = true; } });
+      if(d[key] && !Object.keys(d[key]).length) delete d[key];
+    });
+    (d.vouchers||[]).forEach(v=>{
+      ['td','tc'].forEach(side=>{
+        const t = v[side];
+        if(t && t.k==='cust'){
+          const bk = expBucketOf(t.name);
+          if(bk){ v[side] = {k:'exp', name:t.name, bucket:bk}; changed = true; }
+        }
+      });
+    });
+  });
+  return changed;
+}
 function loadState(){
   const fresh = ()=>{ let st = seedImportDays(seedHistory(defaultState())); st.seedId = SEED_ID; try{ migrateJoOpening(st); }catch(e){} return st; };
   let raw = null;
@@ -695,6 +723,7 @@ function loadState(){
   try{ migrateState(st); }catch(e){}
   try{ migrateSharedSign(st); }catch(e){}
   try{ if(migrateBlankCloses(st)) localStorage.setItem(LS_KEY, JSON.stringify(st)); }catch(e){}
+  try{ if(migrateExpNames(st)) localStorage.setItem(LS_KEY, JSON.stringify(st)); }catch(e){}
   try{ seedImportDays(st); }catch(e){}
   try{
     if(migrateVouchers(st) || migrateSharedSign(st)) localStorage.setItem(LS_KEY, JSON.stringify(st));
@@ -1027,6 +1056,12 @@ function monthProfitTo(bid, date){
 /* ---------- المصروفات والرواتب والعمولات ---------- */
 const EXP_NAME = { exp:'مصروف', sal:'راتب', comm:'عمولة' };
 const EXP_ACCOUNTS = { 'المصروفات':'exp', 'مصروفات':'exp', 'الرواتب':'sal', 'رواتب':'sal', 'العمولات':'comm', 'عمولات':'comm' };
+/* أسماء المصروف/الراتب/العمولة بكل صيغها (بال وبدون، ه/ة، مسافات) */
+function normAcct(n){
+  return String(n||'').replace(/[\s\u00A0]+/g,'').replace(/ة/g,'ه').replace(/[أإآ]/g,'ا').replace(/^ال/,'');
+}
+const EXP_KEY = { 'مصروف':'exp', 'مصروفات':'exp', 'راتب':'sal', 'رواتب':'sal', 'عمول':'comm', 'عموله':'comm', 'عمولات':'comm' };
+function expBucketOf(name){ return EXP_KEY[normAcct(name)] || null; }
 function expRows(bid, ym){
   return (S.expenses||[]).filter(r=>r.b===bid && String(r.d||'').slice(0,7)===ym);
 }
@@ -1581,8 +1616,8 @@ function addVoucher(){
 function targetFor(d, name, bid){
   if(name===CASH_NAME) return {k:'cash'};
   if(name==='جو') return {k:'jo', name};
-  /* المصروف/الراتب/العمولة: كل بند لوحده، كاش من الصندوق بس — من غير تأثير على الفايدة */
-  if(EXP_ACCOUNTS[name]) return {k:'exp', name};
+  /* المصروف/الراتب/العمولة: كل بند لوحده، كاش من الصندوق بس — من غير ما يتحولوا لعميل */
+  { const bk = expBucketOf(name); if(bk) return {k:'exp', name, bucket:bk}; }
   const b = branchById(bid||ui.bid);
   /* حساب الفرع التاني: مش صف عميل عادي — بيتسجل في خانة التسوية */
   const interName = (b.id==='huawei') ? 'هواتف' : 'هواوى';
@@ -1629,7 +1664,7 @@ function postTarget(d, t, delta){
   }
   if(t.k==='jo'){ d.joPay = num(d.joPay) + delta; return; }
   if(t.k==='exp'){
-    const tp = EXP_ACCOUNTS[t.name] || 'exp';
+    const tp = t.bucket || expBucketOf(t.name) || EXP_ACCOUNTS[t.name] || 'exp';
     d.expV = d.expV || {};
     const v = num(d.expV[tp]) + delta;
     if(Math.abs(v) < 0.005) delete d.expV[tp]; else d.expV[tp] = v;
