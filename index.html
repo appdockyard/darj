@@ -409,7 +409,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.36';
+const APP_VERSION = '1.9.38';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -942,11 +942,11 @@ function buildSeries(bid){
     const flowProfit = t.margin + t.dailyT + t.sadadT + (pc - prevCust) - (ps - prevSupp)
                        + (num(t.joSell) - num(t.joCost));
     /* أيام الشيت: فايدة اليوم = فرق إجمالي الربح */
-    const profitDay0 = isBlank(day.ledgerRef)
-      ? flowProfit
-      : (prevAssets ? assets - prevAssets : assets - num(b.capital));  /* أول يوم في الشهر = الإجمالي زي الشيت */
-    /* يوم لسه مكمّلش أرصدته: مايدخلش في فايدة الشهر (عمود التكلفة بيعرض الأرصدة كاملة في شاشته) */
-    const profitDay = t.counted ? profitDay0 : 0;
+    /* فايدة اليوم: مبيع − تكلفة + حركة اليوم + فرق العملاء/الموردين + حركة الكاش (السندات).
+       بتتحرك فوراً مع أي إدخال، حتى لو اليوم لسه ماتكمّلش. */
+    const profitDay = isBlank(day.ledgerRef)
+      ? (flowProfit + num(t.cashAdj))
+      : (prevAssets ? assets - prevAssets : assets - num(b.capital));
     out[day.d] = { t, ledger, assets, profitDay, swap: sw,
                    diff: isBlank(day.actual) ? null : num(day.actual) - ledger };
     prevCust = pc; prevSupp = ps; prevAssets = assets;
@@ -1211,11 +1211,11 @@ function monthData(bid, ym){
   /* كل ريال بينقص الفايدة مرة واحدة:
      العمولة والراتب محسوبين أصلاً (عمولات الشرائح + خانة رواتب الشهر)، فالسند اللي بيدفعهم
      ماينقصش تاني — بناخد الأكبر بين المحسوب والسندات. المصروفات بتتضاف عادي. */
-  /* سندات المصروفات/الرواتب/العمولات: مش آجل على حد — كاش طالع من الصندوق بس.
-     قيمة المشروع بتنقص بنفس المقدار، ورأس المال ثابت، والفايدة بتنقص بنفس المقدار مرة واحدة. */
-  const comm = commCalc + ex.comm + num(vx.comm);
-  const sal = num(rec.salaries) + ex.sal + num(vx.sal);
-  const exp = ex.exp + num(vx.exp);
+  /* السندات بتأثر على الفايدة من ناحية الكاش (داخل فايدة اليوم)، فمابنحسبهاش تاني هنا —
+     كل ريال بينقص مرة واحدة. سندات الشهر بتتعرض في سطورها لوحدها. */
+  const comm = commCalc + ex.comm;
+  const sal = num(rec.salaries) + ex.sal;
+  const exp = ex.exp;
   const override = isBlank(rec.netOverride) ? null : num(rec.netOverride);
   const net = override === null ? (total - comm - sal - exp) : override;
   const totalOut = override === null ? total : (net + comm + sal + exp);
@@ -1293,7 +1293,8 @@ function renderAll(){setHH();
   const _dsp=byId('dsp'); if(_dsp) _dsp.textContent = fmtDate(ui.date);
   byId('branches').innerHTML = S.branches.map(x=>{
     let pf = 0;
-    try{ pf = monthProfitTo(x.id, ui.date); }catch(e){ pf = 0; }
+    /* رقم الفرع فوق = صافي فائدة الشهر (نفس رقم شاشة الشهر)، مش الاجمالي */
+    try{ pf = num(monthData(x.id, String(ui.date).slice(0,7)).net); }catch(e){ try{ pf = monthProfitTo(x.id, ui.date); }catch(_){ pf = 0; } }
     return `<button class="chip ${x.id===ui.bid?'on':''}" data-act="branch" data-b="${x.id}">
       <span class="cn">${esc(x.name)}</span><span class="cp ${pf<0?'neg':''}">${fmt(Math.round(pf))}</span></button>`;
   }).join('');
@@ -1940,6 +1941,16 @@ function fitNums(){
     }
   });
 }
+function renderChips(){
+  try{
+    byId('branches').innerHTML = S.branches.map(x=>{
+      let pf = 0;
+      try{ pf = num(monthData(x.id, String(ui.date).slice(0,7)).net); }catch(e){ pf = 0; }
+      return `<button class="chip ${x.id===ui.bid?'on':''}" data-act="branch" data-b="${x.id}">
+        <span class="cn">${esc(x.name)}</span><span class="cp ${pf<0?'neg':''}">${fmt(Math.round(pf))}</span></button>`;
+    }).join('');
+  }catch(e){}
+}
 function updateDayNumbers(){
   const b = branchById(ui.bid);
   const r = rowFor(ui.bid, ui.date);
@@ -1971,6 +1982,7 @@ function updateDayNumbers(){
     });
     const joEl = byId('mv-jo-amt'); if(joEl) joEl.textContent = fmt(joState(ui.bid).debt);
   });
+  renderChips();
   const totProfit = r.assets - num(b.capital);
   setTxt('cash-mprof', fmt(totProfit), clsFor(totProfit));
   setTxt('cash-diff', r.diff===null?'—':fmtSigned(r.diff), 'costbox '+(r.diff===null?'':(Math.abs(r.diff)<0.005?'diff-zero':(r.diff<0?'diff-neg':'diff-pos'))));
