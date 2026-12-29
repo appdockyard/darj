@@ -304,9 +304,6 @@ tr.simrow th,tr.simrow td{background:var(--bg);padding:4px 3px;border-bottom:1px
 .fabbar .fab{flex:1;max-width:200px;border:1px solid var(--line);background:var(--card);color:var(--ink);
   border-radius:12px;padding:10px 8px;font:inherit;font-size:13px;font-weight:600}
 .daychips{display:flex;flex-wrap:wrap;gap:6px;padding:0 13px 12px}
-.dchip{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px;font-variant-numeric:tabular-nums}
-.dchip.ok{border-color:var(--good);color:var(--good)}
-.dchip.bad{border-color:var(--bad);color:var(--bad);background:rgba(200,60,60,.08)}
 .jsum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
 .jsum>div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:9px 10px;min-width:0}
 .jsum span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
@@ -424,7 +421,7 @@ input[type=date]{font-family:inherit}
 <nav id="tabs">
   <button data-tab="day" class="on">
     <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2.5v3M16 2.5v3"/></svg>اليوم</button>
-  <button data-act="sheet-journal">
+  <button data-act="sheet-voucher">
     <svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg>قيد</button>
   <button data-tab="month">
     <svg viewBox="0 0 24 24"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></svg>الشهر</button>
@@ -436,7 +433,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.44';
+const APP_VERSION = '1.9.45';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -1524,55 +1521,7 @@ function renderSheet(){
   const d = getDay(ui.bid, ui.date, false) || emptyDay(ui.bid, ui.date);
   const dis = d.locked ? 'disabled' : '';
   let body = '';
-  if(ui.sheet==='journal'){
-    const j = dayJournal(ui.bid, ui.date);
-    if(!j){ body = '<div class="shead"><h3>اليومية</h3><button class="x" data-act="sheet-close">✕</button></div><div class="empty">اليوم فاضي</div>'; }
-    else {
-      const st = dayStatus(ui.bid, ui.date);
-      const tick = d.tick || {};
-      const wide = (typeof window!=='undefined' && window.innerWidth >= 760);
-      const accCells = (o)=> JACC.filter(k=>num(o[k])).map(k=>`<span class="jchip">${JACC_LABEL[k]} ${fmt(num(o[k]))}</span>`).join('');
-      const rows = j.lines.map((l,i)=>{
-        const on = !!tick[i];
-        if(wide){
-          return `<tr class="${on?'jtick':''}"><td class="jt"><button class="jtb ${on?'on':''}" data-act="jtick" data-i="${i}">${on?'✓':''}</button></td>
-            <td class="jmemo">${esc(l.memo)}</td>
-            ${JACC.map(k=>`<td class="jn">${num(l.dr[k])?fmt(num(l.dr[k])):''}</td><td class="jn">${num(l.cr[k])?fmt(num(l.cr[k])):''}</td>`).join('')}
-          </tr>`;
-        }
-        const cashIn = num(l.dr.cash), cashOut = num(l.cr.cash);
-        const side = cashIn ? `داخل الصندوق ${fmt(cashIn)}` : (cashOut ? `خارج الصندوق ${fmt(cashOut)}` : 'قيد');
-        return `<div class="jline ${on?'jtick':''}">
-          <button class="jtb ${on?'on':''}" data-act="jtick" data-i="${i}">${on?'✓':''}</button>
-          <div class="jlm"><b>${esc(l.memo)}</b><span class="${cashIn?'good':(cashOut?'bad':'')}">${side}</span>
-            <span class="jacc">مدين: ${accNames(l.dr)||'—'} • دائن: ${accNames(l.cr)||'—'}</span></div>
-        </div>`;
-      }).join('');
-      body = `<div class="shead"><h3>يومية ${fmtDate(ui.date)} — ${esc(b.name)}</h3><button class="x" data-act="sheet-close">✕</button></div>
-        <div class="jsum">
-          <div><span>رصيد الصندوق أول اليوم</span><b>${fmt(j.boxOpen)}</b></div>
-          <div><span>الحركة</span><b>${fmtSigned(j.cashMove)}</b></div>
-          <div><span>رصيد الصندوق آخر اليوم</span><b>${fmt(j.boxClose)}</b></div>
-        </div>
-        <div class="jsum">
-          <div><span>رصيد النظام المحاسبي</span>
-            <input class="n" data-k="syscash" inputmode="decimal" autocomplete="off" value="${isBlank(d.sysCash)?'':num(d.sysCash)}" placeholder="—"></div>
-          <div><span>الفرق</span><b class="${st.sysDiff===null?'':(Math.abs(st.sysDiff)<0.005?'good':'bad')}">${st.sysDiff===null?'—':fmtSigned(st.sysDiff)}</b></div>
-          <div><span>الحالة</span><b class="${st.ok?'good':'bad'}">${st.ok?'مطابق':('فرق '+fmtSigned(j.boxDiff))}</b></div>
-        </div>
-        ${wide?`<div class="jwrap"><table class="jtab"><thead><tr><th></th><th>البيان</th>
-          ${JACC.map(k=>`<th colspan="2">${JACC_LABEL[k]}</th>`).join('')}</tr>
-          <tr><th></th><th></th>${JACC.map(()=>'<th>مدين</th><th>دائن</th>').join('')}</tr></thead>
-          <tbody>${rows}</tbody>
-          <tfoot><tr><td></td><td class="jmemo">الإجمالي</td>
-            ${JACC.map(k=>`<td class="jn"><b>${fmt(j.tot[k].dr)}</b></td><td class="jn"><b>${fmt(j.tot[k].cr)}</b></td>`).join('')}</tr></tfoot></table></div>`
-        : `<div class="jlist">${rows}</div>`}
-        <div class="lrow" style="gap:8px;margin-top:10px">
-          <button class="btn" data-act="jpdf" style="flex:1">تصدير اليوم PDF</button>
-          <button class="btn pri" data-act="sheet-close" style="flex:1">إغلاق</button>
-        </div>`;
-    }
-  } else if(ui.sheet==='pin'){
+  if(ui.sheet==='pin'){
     body = `<div class="shead"><h3>الرقم السري</h3><button class="x" data-act="sheet-close">✕</button></div>
       <div class="payform">
         <label class="full">الرقم السري<input id="pin-in" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••"></label>
@@ -1988,9 +1937,6 @@ function renderDay(){
 
   byId('view').innerHTML = head + walletCard + joCard + cashCard + simCard
     + moveCard('cust') + moveCard('supp') + sharedCard
-    + `<div class="card"><div style="display:flex;gap:8px">
-         <button class="btn pri" data-act="sheet-journal" style="flex:1">يومية اليوم (مدين/دائن)</button>
-       </div></div>`
     + resultCard;
   updateDayNumbers();
 }
@@ -2142,11 +2088,6 @@ function renderMonth(){
       </div>`:''}
       ${carrierRows?`<div class="mgrid" style="border-top:1px dashed var(--line)">${carrierRows}
         <div><span>إجمالي الشرائح</span><b>${fmt(simTotal)}</b></div></div>`:''}
-      ${(()=>{ const dd = branchDays(ui.bid).filter(x=>x.d.slice(0,7)===ym);
-        if(!dd.length) return '';
-        return `<div class="daychips">${dd.map(x=>{ const st=dayStatus(ui.bid, x.d);
-          return `<button class="dchip ${st.ok?'ok':'bad'}" data-act="open-journal" data-d="${x.d}" title="${st.ok?'مطابق':('فرق '+fmtSigned(st.boxDiff))}">${Number(x.d.slice(8,10))}</button>`; }).join('')}</div>`;
-      })()}
       ${m.manual?'':`<div style="padding:0 13px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <div><label style="font-size:12px;color:var(--muted);display:block;margin-bottom:5px">رواتب الشهر</label>
         <input type="text" inputmode="decimal" data-act="sal" data-ym="${ym}" value="${num((S.months[ui.bid+'|'+ym]||{}).salaries)||''}" placeholder="0"
@@ -2157,14 +2098,6 @@ function renderMonth(){
       </div>`}
       <div style="padding:0 13px 12px;display:flex;gap:8px">
         <button class="btn sm" data-act="mreport" data-ym="${ym}" style="flex:1">تقرير فائدة الشهر PDF</button>
-        <button class="btn sm" data-act="mxlsx" data-ym="${ym}" style="flex:1">تصدير Excel</button>
-      </div>
-      <div style="padding:0 13px 12px;display:flex;gap:8px">
-        <button class="btn sm" data-act="mdayspdf" data-ym="${ym}" style="flex:1">تقرير الأيام PDF</button>
-      </div>
-      <div style="padding:0 13px 12px;display:flex;gap:8px">
-        <button class="btn sm pri" data-act="jmonthpdf" data-ym="${ym}" style="flex:1">اليومية PDF</button>
-        <button class="btn sm" data-act="jmonthxlsx" data-ym="${ym}" style="flex:1">اليومية Excel</button>
       </div>
       ${expRows(ui.bid, ym).length ? `<div class="vlist" style="padding:0 13px 12px">
         ${expRows(ui.bid, ym).map(r=>`<div class="vrow"><span class="amt">${fmt(num(r.a))}</span>
@@ -3349,8 +3282,6 @@ document.addEventListener('click', ev=>{
     if(d0 && d0.locked && !pinOK()){ askPin(()=>{ ui.pinOk = true; flip(); }); return; }
     flip(); return;
   }
-  if(act==='mxlsx'){ exportMonthXlsx(el.dataset.ym); return; }
-  if(act==='mdayspdf'){ exportDaysReport(el.dataset.ym); return; }
   if(act==='report'){
     const d = getDay(ui.bid, ui.date, false) || emptyDay(ui.bid, ui.date);
     const r = rowFor(ui.bid, ui.date);
@@ -3361,12 +3292,7 @@ document.addEventListener('click', ev=>{
     return;
   }
   if(act==='sheet-lists'){ ui.sheet='lists'; renderSheet(); return; }
-  if(act==='sheet-journal'){ ui.sheet='journal'; renderSheet(); return; }
-  if(act==='open-journal'){ if(el.dataset.d) ui.date = el.dataset.d; ui.sheet='journal'; renderSheet(); return; }
-  if(act==='jtick'){ const dd=getDay(ui.bid,ui.date,true); dd.tick=dd.tick||{}; const i=el.dataset.i; if(dd.tick[i]) delete dd.tick[i]; else dd.tick[i]=1; saveState(); renderSheet(); return; }
-  if(act==='jpdf'){ exportDayJournalPdf(ui.bid, ui.date); return; }
-  if(act==='jmonthpdf'){ exportMonthJournalPdf(ui.bid, el.dataset.ym); return; }
-  if(act==='jmonthxlsx'){ exportMonthJournalXlsx(ui.bid, el.dataset.ym); return; }
+  if(act==='sheet-voucher'){ ui.sheet='voucher'; renderSheet(); return; }
   if(act==='sheet-close'){ ui.sheet=null; renderSheet(); return; }
   if(act==='listtab'){ ui.listTab = el.dataset.t; renderSheet(); return; }
   if(act==='vadd'){ addVoucher(); return; }
@@ -3512,7 +3438,6 @@ function handleK(el, final){
   }
   if(k==='actual') d.actual = v;
   else if(k==='swap') d.swap = v;
-  else if(k==='syscash') d.sysCash = v;
   else if(el.dataset.net!==undefined){ d.simC = d.simC || {}; d.simC[el.dataset.net] = v; }
   else if(k==='simS' && el.dataset.s){ d.simS = d.simS || {}; d.simS[el.dataset.s] = v; }
   else if(el.dataset.w){
