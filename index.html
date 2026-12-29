@@ -409,7 +409,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.27';
+const APP_VERSION = '1.9.28';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -1282,7 +1282,7 @@ function listBlock(key, rows, namePh, dis, fixed){
       if(ui.editRow===ek){
         return `<div class="lrow editing">
           <input class="t" data-k="${key}" data-i="${i}" data-f="l" value="${esc(r.l||'')}" placeholder="${namePh}" autofocus>
-          <input class="a" data-k="${key}" data-i="${i}" data-f="a" value="${valIn(r.a)}" placeholder="0">
+          <input class="a" data-k="${key}" data-i="${i}" data-f="a" inputmode="decimal" value="${valIn(r.a)}" placeholder="0">
           <button class="ok" data-act="ldone" data-k="${key}" data-i="${i}" title="تم">✓</button>
           <button class="del" data-act="delrow" data-k="${key}" data-i="${i}" title="حذف">🗑</button>
         </div>`;
@@ -1430,7 +1430,7 @@ function renderSheet(){
   if(ui.sheet==='pin'){
     body = `<div class="shead"><h3>الرقم السري</h3><button class="x" data-act="sheet-close">✕</button></div>
       <div class="payform">
-        <label class="full">الرقم السري<input id="pin-in" type="text" maxlength="6" autocomplete="off" placeholder="••••"></label>
+        <label class="full">الرقم السري<input id="pin-in" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••"></label>
       </div>
       <button class="btn pri full" data-act="pindone" style="margin-top:12px">تأكيد</button>`;
   } else if(ui.sheet==='jo'){
@@ -1441,8 +1441,8 @@ function renderSheet(){
         <label>الصنف<select id="j-type">
           ${JO_TYPES.map(tp=>`<option value="${tp}">${JO_NAME[tp]}</option>`).join('')}
         </select></label>
-        <label>العدد<input id="j-qty" value="1"></label>
-        <label>${isBuy?'سعر الشراء':'سعر البيع'} للبطاقة<input id="j-price" placeholder="0"></label>
+        <label>العدد<input id="j-qty" inputmode="numeric" value="1"></label>
+        <label>${isBuy?'سعر الشراء':'سعر البيع'} للبطاقة<input id="j-price" inputmode="decimal" placeholder="0"></label>
         <label class="full">ملاحظة<input id="j-note" placeholder="ملاحظة"></label>
       </div>
       <button class="btn pri full" data-act="jsave" data-t="${isBuy?'buy':'sell'}" style="margin-top:12px">تسجيل ${isBuy?'الشراء':'البيع'}</button>
@@ -1456,7 +1456,7 @@ function renderSheet(){
     const names = accountNames();
     body = `<div class="shead"><h3>${isIn?'سند قبض':'سند دفع'}</h3><button class="x" data-act="sheet-close">✕</button></div>
       <div class="payform">
-        <label>القيمة<input id="p-amt" placeholder="0" autofocus></label>
+        <label>القيمة<input id="p-amt" inputmode="decimal" placeholder="0" autofocus></label>
         <label>الحساب<input id="p-acc" list="accs" placeholder="اسم الحساب"></label>
         <datalist id="accs">${names.map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>
         <label class="full">البيان<input id="p-note" placeholder="البيان"></label>
@@ -1480,7 +1480,7 @@ function renderSheet(){
     const names = accountNames();
     body = `<div class="shead"><h3>سند قيد — ${fmtDate(ui.date)}</h3><button class="x" data-act="sheet-close">✕</button></div>
       <div class="vform">
-        <label>القيمة<input id="v-amt" placeholder="0"></label>
+        <label>القيمة<input id="v-amt" inputmode="decimal" placeholder="0"></label>
         <label>البيان<input id="v-note" placeholder="البيان"></label>
         <label>المدين — من ح/<input id="v-deb" list="accs" placeholder="الحساب المدين"></label>
         <label>الدائن — إلى ح/<input id="v-cre" list="accs" placeholder="الحساب الدائن"></label>
@@ -1672,6 +1672,7 @@ function renderDay(){
   const simNets = [];
   b.wallets.forEach(w=>(w.sims||[]).forEach(n=>{ if(simNets.indexOf(n)<0) simNets.push(n); }));
   const rows = b.wallets.map(w=>{
+    const isNo = !isBlank((d.close||{})[w.id]) && num(d.close[w.id])===num(d.open[w.id]) && num(d.top[w.id])===0;
     const hasOpen = !isBlank(d.open[w.id]);
     const capVal = isBlank(d.ledgerRef) ? Math.abs(num(sw.typed)) : num(d.capMove);
     const xferRow = (isPhonesView && w.id==='p3') ? `<tr class="xferrow">
@@ -1685,11 +1686,12 @@ function renderDay(){
         <span class="nm">${esc(w.name)}</span>
         <div class="wbot">
           <span class="oichip ${hasOpen?'':'empty'}">أول <b>${isBlank(d.open[w.id])?'0':fmt(num(d.open[w.id]))}</b></span>
+          <button class="nochg ${isNo?'on':''}" data-act="nochg" data-w="${w.id}" ${dis}>بدون حركة</button>
         </div></div></th>
-      <td><input class="n" data-k="top" data-w="${w.id}" autocomplete="off" value="${valIn(d.top[w.id])}" ${dis}></td>
-      <td><input class="n" data-k="close" data-w="${w.id}" autocomplete="off" value="${valIn(d.close[w.id])}" ${dis}></td>
+      <td><input class="n" data-k="top" data-w="${w.id}" inputmode="decimal" autocomplete="off" value="${valIn(d.top[w.id])}" ${dis}></td>
+      <td><input class="n" data-k="close" data-w="${w.id}" inputmode="decimal" autocomplete="off" value="${valIn(d.close[w.id])}" ${dis}></td>
       <td class="calc"><span class="costbox" id="cost-${w.id}">0</span></td>
-      <td><input class="n" data-k="sold" data-w="${w.id}" autocomplete="off" value="${valIn(d.sold[w.id])}" ${dis}></td>
+      <td><input class="n" data-k="sold" data-w="${w.id}" inputmode="decimal" autocomplete="off" value="${valIn(d.sold[w.id])}" ${dis}></td>
     </tr>` + xferRow + simRow;
   }).join('');
 
@@ -1714,7 +1716,7 @@ function renderDay(){
         const v = (d.simC||{})[n];
         return `<div class="cnt ${num(v)?'has':''}"><div class="nm"><b>${esc(n)}</b></div>
           <div class="twocell">
-            <input class="n" data-k="simC" data-net="${esc(n)}" autocomplete="off" value="${valIn(v)}" placeholder="0" ${dis}>
+            <input class="n" data-k="simC" data-net="${esc(n)}" inputmode="numeric" autocomplete="off" value="${valIn(v)}" placeholder="0" ${dis}>
             <span class="costbox" id="simcum-${esc(n)}">0</span>
           </div></div>`;
       }).join('')}</div>`;
@@ -1729,7 +1731,7 @@ function renderDay(){
         const v = (d.simS||{})[s.id];
         return `<div class="cnt ${num(v)?'has':''}"><div class="nm"><b>${esc(s.name)}</b></div>
           <div class="twocell">
-            <input class="n" data-k="simS" data-s="${s.id}" autocomplete="off" value="${valIn(v)}" placeholder="0" ${dis}>
+            <input class="n" data-k="simS" data-s="${s.id}" inputmode="numeric" autocomplete="off" value="${valIn(v)}" placeholder="0" ${dis}>
             <span class="costbox" id="simcum-s-${s.id}">0</span>
           </div></div>`;
       }).join('')}</div>
@@ -1747,7 +1749,7 @@ function renderDay(){
       ${rows2.length ? rows2.map((r,i)=>`
         <div class="lrow">
           <input class="t" data-k="${key}" data-i="${i}" data-f="l" value="${esc(r.l||'')}" placeholder="${namePh}" ${dis}>
-          <input class="a" data-k="${key}" data-i="${i}" data-f="a" value="${valIn(r.a)}" placeholder="0" ${dis}>
+          <input class="a" data-k="${key}" data-i="${i}" data-f="a" inputmode="decimal" value="${valIn(r.a)}" placeholder="0" ${dis}>
           <button class="del" data-act="delrow" data-k="${key}" data-i="${i}" ${dis}>✕</button>
         </div>`).join('') : `<div class="empty">لا يوجد</div>`}
       <button class="btn sm" data-act="addrow" data-k="${key}" style="margin-top:6px" ${dis}>+ إضافة</button>
@@ -1780,7 +1782,7 @@ function renderDay(){
           return `<div class="cnt ${mv?'has':''}">
             <div class="nm"><b>${esc(r.l||'—')}</b>${isInter?'<span class="lk">تلقائي</span>':`<button class="sgn" data-act="mvsign" data-kind="${kind}" data-c="${esc(r.l||'')}" ${dis} title="سداد / آجل">±</button>`}</div>
             <div class="twocell">
-              <input class="n" data-k="mv" data-kind="${kind}" data-c="${esc(r.l||'')}" data-i="${i}"
+              <input class="n" data-k="mv" data-kind="${kind}" data-c="${esc(r.l||'')}" data-i="${i}" inputmode="numeric"
                 autocomplete="off" value="${mv?valIn(mv):''}" placeholder="0" ${isInter?'disabled':dis}>
               <span class="costbox" id="mv-amt-${kind}-${i}">${fmt(val)}</span>
             </div></div>`;
@@ -1797,7 +1799,7 @@ function renderDay(){
         <div class="cnt box3"><div class="nm"><b>النظام</b></div>
           <div class="costbox" id="cash-ledger">0</div></div>
         <div class="cnt box3"><div class="nm"><b>الفعلي</b></div>
-          <input class="n" data-k="actual" autocomplete="off" value="${valIn(d.actual)}" placeholder="0" ${dis}></div>
+          <input class="n" data-k="actual" inputmode="decimal" autocomplete="off" value="${valIn(d.actual)}" placeholder="0" ${dis}></div>
         <div class="cnt box3"><div class="nm"><b>الفرق</b></div>
           <div class="costbox" id="cash-diff">—</div></div>
       </div>
@@ -1970,10 +1972,10 @@ function renderMonth(){
         <div><span>إجمالي الشرائح</span><b>${fmt(simTotal)}</b></div></div>`:''}
       ${m.manual?'':`<div style="padding:0 13px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <div><label style="font-size:12px;color:var(--muted);display:block;margin-bottom:5px">رواتب الشهر</label>
-        <input type="text" data-act="sal" data-ym="${ym}" value="${num((S.months[ui.bid+'|'+ym]||{}).salaries)||''}" placeholder="0"
+        <input type="text" inputmode="decimal" data-act="sal" data-ym="${ym}" value="${num((S.months[ui.bid+'|'+ym]||{}).salaries)||''}" placeholder="0"
           style="width:100%;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px 11px;font-size:15px;font-family:inherit"></div>
         <div><label style="font-size:12px;color:var(--muted);display:block;margin-bottom:5px">صافي الفائدة (يدوي)</label>
-        <input type="text" data-act="net" data-ym="${ym}" value="${m.override===null?'':num(m.override)}" placeholder="محسوب من الأيام"
+        <input type="text" inputmode="decimal" data-act="net" data-ym="${ym}" value="${m.override===null?'':num(m.override)}" placeholder="محسوب من الأيام"
           style="width:100%;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px 11px;font-size:15px;font-family:inherit"></div>
       </div>`}
       <div style="padding:0 13px 12px;display:flex;gap:8px">
@@ -2236,7 +2238,7 @@ function renderSettings(){
       <div class="set"><label>اسم الفرع</label>
         <input type="text" data-act="bname" value="${esc(b.name)}"></div>
       <div class="set"><label>رأس المال (ر.س)</label>
-        <input type="text" data-act="bcap" value="${num(b.capital)}"></div>`;
+        <input type="text" inputmode="decimal" data-act="bcap" value="${num(b.capital)}"></div>`;
   const walletsCard = `
       <div class="set">
         <div class="wlist">${b.wallets.map(w=>`
@@ -2258,7 +2260,7 @@ function renderSettings(){
       </div>`;
   const generalCard = `
       <div class="set"><label>عمولة الشريحة الواحدة (ر.س)</label>
-        <input type="text" data-act="simrate" value="${num(S.settings.simRate)}"></div>
+        <input type="text" inputmode="decimal" data-act="simrate" value="${num(S.settings.simRate)}"></div>
       <div class="set"><label>المظهر</label>
         <div class="lrow">
           <button class="btn sm ${S.settings.theme==='auto'?'pri':''}" data-act="theme" data-t="auto">تلقائي</button>
@@ -2269,7 +2271,7 @@ function renderSettings(){
   const pinCard = pinSet()
     ? `<div class="set"><div class="lockmsg">الرقم السري متسجل. الإعدادات بتقفل لما تفتح التطبيق من جديد، والأيام بتقفل بعد منتصف الليل.</div>
          <div class="lrow"><button class="btn" data-act="pinremove" style="flex:1;color:var(--bad)">إزالة الرقم السري</button></div></div>`
-    : `<div class="set"><div class="pinbox"><input id="pin-new" type="text" maxlength="6" placeholder="4 لـ 6 أرقام"></div>
+    : `<div class="set"><div class="pinbox"><input id="pin-new" type="text" inputmode="numeric" maxlength="6" placeholder="4 لـ 6 أرقام"></div>
          <button class="btn pri wide" data-act="pinset" style="margin-top:9px">حفظ الرقم السري</button></div>`;
   const backupCard = `
       <div class="set">
@@ -2370,6 +2372,20 @@ document.addEventListener('click', ev=>{
   const day = ()=> getDay(ui.bid, ui.date, true);
   const locked = ()=>{ const d=getDay(ui.bid,ui.date,false); return d && d.locked; };
 
+  if(act==='nochg'){
+    if(locked()) return;
+    const d = day(), w = el.dataset.w;
+    const isNo = !isBlank((d.close||{})[w]) && num(d.close[w])===num(d.open[w]) && num(d.top[w])===0;
+    if(isNo){ delete d.close[w]; delete d.top[w]; }
+    else { d.close[w] = num(d.open[w]); d.top[w] = 0; }
+    saveState(); renderDay(); return;
+  }
+  if(act==='all-nochg'){
+    if(locked()) return;
+    const d = day();
+    b.wallets.forEach(w=>{ d.close[w.id] = num(d.open[w.id]); d.top[w.id] = 0; });
+    saveState(); renderDay(); toast('تم: كل المحافظ بدون حركة'); return;
+  }
   if(act==='eq'){
     if(locked()) return;
     const d = day(), w = el.dataset.w;
