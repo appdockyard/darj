@@ -411,7 +411,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.20';
+const APP_VERSION = '1.9.21';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -600,7 +600,7 @@ function migrateVouchers(st){
   return n;
 }
 let S = null;
-/* 1.9.20: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
+/* 1.9.21: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
 function migrateSharedSign(st){
   if((st.v||0) >= 6) return false;
   ST_FOR_BRANCH = st;
@@ -1909,12 +1909,15 @@ function renderMonth(){
         <div><label style="font-size:12px;color:var(--muted);display:block;margin-bottom:5px">صافي الفائدة (يدوي)</label>
         <input type="number" inputmode="decimal" data-act="net" data-ym="${ym}" value="${m.override===null?'':num(m.override)}" placeholder="محسوب من الأيام"
           style="width:100%;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px 11px;font-size:15px;font-family:inherit"></div>
+      </div>`}
+      <div style="padding:0 13px 12px;display:flex;gap:8px">
+        <button class="btn sm" data-act="mreport" data-ym="${ym}" style="flex:1">تقرير فائدة الشهر PDF</button>
       </div>
       ${expRows(ui.bid, ym).length ? `<div class="vlist" style="padding:0 13px 12px">
         ${expRows(ui.bid, ym).map(r=>`<div class="vrow"><span class="amt">${fmt(num(r.a))}</span>
           <span class="note">${esc(EXP_NAME[r.t]||'مصروف')} ${esc(r.n||'')}<span class="side">${fmtDate(r.d)}</span></span>
           <button class="del" data-act="edel" data-i="${esc(r.id)}">✕</button></div>`).join('')}
-      </div>` : ''}`}
+      </div>` : ''}
     </details>`;
   }).join('');
 
@@ -1937,6 +1940,149 @@ function renderMonth(){
     <div class="card">${rows || '<div class="empty" style="padding:16px 13px">لا توجد شهور مسجلة</div>'}</div>
     <div class="hintline">اجمالي الفائدة = صافي + رواتب + عمولات + مصروفات. نهاية الشهر = رأس المال + اجمالي الفائدة.</div>`;
   byId('sum').style.display='none';
+}
+
+/* ---------- تقرير فائدة الشهر (PDF) ---------- */
+function monthReportData(ym){
+  const rows = S.branches.map(b=>{
+    const m = monthData(b.id, ym);
+    return { name:b.name, cap0:num(b.capital), capEnd:num(m.end), total:num(m.total),
+             comm:num(m.comm), sal:num(m.sal), net:num(m.net) };
+  });
+  const t = { name:'الإجمالي', cap0:0, capEnd:0, total:0, comm:0, sal:0, net:0 };
+  rows.forEach(r=>{ t.cap0+=r.cap0; t.capEnd+=r.capEnd; t.total+=r.total; t.comm+=r.comm; t.sal+=r.sal; t.net+=r.net; });
+  return { ym, title:'فائدة درج الشحن', sub:fmtMonth(ym), rows, total:t };
+}
+function reportCanvas(data){
+  const W = 1240, H = 1754;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const FONT = '"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif';
+  g.fillStyle = '#ffffff'; g.fillRect(0,0,W,H);
+  g.direction = 'rtl'; g.textBaseline = 'middle';
+
+  g.fillStyle = '#111111'; g.font = 'bold 54px ' + FONT; g.textAlign = 'right';
+  g.fillText(data.title, W-70, 300);
+  g.fillStyle = '#555555'; g.font = '32px ' + FONT;
+  g.fillText(data.sub, W-70, 375);
+  g.strokeStyle = '#111111'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(70,430); g.lineTo(W-70,430); g.stroke();
+
+  const cols = [
+    { k:'name',  t:'الشرح',                w:0.19 },
+    { k:'cap0',  t:'رأس المال اول الشهر',  w:0.15 },
+    { k:'capEnd',t:'رأس المال نهاية الشهر',w:0.16 },
+    { k:'total', t:'إجمالي الفائدة',       w:0.14 },
+    { k:'comm',  t:'عمولات',               w:0.12 },
+    { k:'sal',   t:'رواتب',                w:0.12 },
+    { k:'net',   t:'صافي الفائدة',         w:0.12 }
+  ];
+  const x0 = 70, x1 = W-70, tw = x1-x0;
+  const headH = 150, rowH = 145;
+  let y = 500;
+
+  const wrap = (txt, maxW, font)=>{
+    g.font = font;
+    const words = String(txt).split(' ');
+    const lines = []; let cur = '';
+    words.forEach(w=>{
+      const t = cur ? cur+' '+w : w;
+      if(g.measureText(t).width > maxW && cur){ lines.push(cur); cur = w; }
+      else cur = t;
+    });
+    if(cur) lines.push(cur);
+    return lines;
+  };
+
+  g.fillStyle = '#1b1b1b'; g.fillRect(x0, y, tw, headH);
+  let cx = x1;
+  cols.forEach(c=>{
+    const cw = tw*c.w;
+    g.fillStyle = '#ffffff'; g.textAlign = 'center';
+    const font = 'bold 28px ' + FONT;
+    const lines = wrap(c.t, cw - 14, font);
+    g.font = font;
+    const lh = 38, top = y + headH/2 - ((lines.length-1)*lh)/2;
+    lines.forEach((ln,i)=> g.fillText(ln, cx - cw/2, top + i*lh));
+    cx -= cw;
+  });
+  y += headH;
+
+  const drawRow = (r, isTotal)=>{
+    g.fillStyle = isTotal ? '#dcecd4' : '#ffffff';
+    g.fillRect(x0, y, tw, rowH);
+    g.strokeStyle = '#cfcfcf'; g.lineWidth = 1.5;
+    g.strokeRect(x0, y, tw, rowH);
+    let cx2 = x1;
+    cols.forEach(c=>{
+      const cw = tw*c.w;
+      g.fillStyle = '#111111';
+      g.font = (isTotal ? 'bold ' : '') + (isTotal?38:36) + 'px ' + FONT;
+      if(c.k==='name'){ g.textAlign = 'right'; g.fillText(String(r[c.k]||''), cx2 - 20, y + rowH/2); }
+      else {
+        const v = num(r[c.k]);
+        g.textAlign = 'center';
+        g.fillText(v ? fmt(v) : '–', cx2 - cw/2, y + rowH/2);
+      }
+      if(!isTotal){ g.strokeStyle = '#e2e2e2'; g.beginPath(); g.moveTo(cx2-cw, y); g.lineTo(cx2-cw, y+rowH); g.stroke(); }
+      cx2 -= cw;
+    });
+    y += rowH;
+  };
+  data.rows.forEach(r=>drawRow(r,false));
+  drawRow(data.total, true);
+
+  g.fillStyle = '#777777'; g.font = '22px ' + FONT; g.textAlign = 'right';
+  g.fillText('درج الشحن', W-70, H-90);
+  return cv;
+}
+function pdfFromCanvas(cv){
+  const b64 = cv.toDataURL('image/jpeg', 0.93).split(',')[1];
+  const bin = atob(b64);
+  const imgLen = bin.length;
+  const parts = []; let len = 0;
+  const NL = String.fromCharCode(10);
+  const encStr = (str)=>{ const a = new Uint8Array(str.length); for(let i=0;i<str.length;i++) a[i] = str.charCodeAt(i) & 255; return a; };
+  const push = (x)=>{ const b = (typeof x === 'string') ? encStr(x) : x; parts.push(b); len += b.length; };
+  const offs = {};
+  const startObj = (n)=>{ offs[n] = len; push(n + ' 0 obj' + NL); };
+  push('%PDF-1.4' + NL);
+  startObj(1); push('<< /Type /Catalog /Pages 2 0 R >>' + NL + 'endobj' + NL);
+  startObj(2); push('<< /Type /Pages /Kids [3 0 R] /Count 1 >>' + NL + 'endobj' + NL);
+  startObj(3); push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>' + NL + 'endobj' + NL);
+  const content = 'q 595.28 0 0 841.89 0 0 cm /Im0 Do Q';
+  startObj(4); push('<< /Length ' + content.length + ' >>' + NL + 'stream' + NL + content + NL + 'endstream' + NL + 'endobj' + NL);
+  startObj(5); push('<< /Type /XObject /Subtype /Image /Width ' + cv.width + ' /Height ' + cv.height +
+    ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + imgLen + ' >>' + NL + 'stream' + NL);
+  const img = new Uint8Array(imgLen); for(let i=0;i<imgLen;i++) img[i] = bin.charCodeAt(i) & 255;
+  push(img); push(NL + 'endstream' + NL + 'endobj' + NL);
+  startObj(6); push('<< /Producer (Darj Alshahn) >>' + NL + 'endobj' + NL);
+  const xref = len;
+  let x = 'xref' + NL + '0 7' + NL + '0000000000 65535 f ' + NL;
+  for(let i=1;i<=6;i++){ x += String(offs[i]).padStart(10,'0') + ' 00000 n ' + NL; }
+  push(x);
+  push('trailer' + NL + '<< /Size 7 /Root 1 0 R /Info 6 0 R >>' + NL + 'startxref' + NL + xref + NL + '%%EOF' + NL);
+  const out = new Uint8Array(len); let o = 0;
+  parts.forEach(b=>{ out.set(b, o); o += b.length; });
+  return out;
+}
+async function exportMonthReport(ym){
+  try{
+    const data = monthReportData(ym);
+    const cv = reportCanvas(data);
+    const bytes = pdfFromCanvas(cv);
+    const name = 'darj-interest-' + ym + '.pdf';
+    const blob = new Blob([bytes], {type:'application/pdf'});
+    const file = (typeof File !== 'undefined') ? new File([blob], name, {type:'application/pdf'}) : null;
+    if(file && navigator.canShare && navigator.canShare({ files:[file] })){
+      try{ await navigator.share({ files:[file], title:data.title + ' ' + data.sub }); return; }catch(e){}
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    toast('اتنزل التقرير');
+  }catch(e){ toast('تعذّر إنشاء التقرير'); }
 }
 
 /* ---------- شاشة السجل ---------- */
@@ -2219,6 +2365,7 @@ document.addEventListener('click', ev=>{
     S.expenses = (S.expenses||[]).filter(r=>r.id!==id);
     saveState(); renderSheet(); renderAll(); return toast('اتحذف');
   }
+  if(act==='mreport'){ exportMonthReport(el.dataset.ym); return; }
   if(act==='acc'){ ui.acc = (ui.acc===el.dataset.a ? null : el.dataset.a); renderSettings(); return; }
   if(act==='unlock'){ askPin(null); return; }
   if(act==='paysave'){ savePay(); return; }
