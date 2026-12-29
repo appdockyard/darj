@@ -411,7 +411,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.22';
+const APP_VERSION = '1.9.23';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -600,7 +600,7 @@ function migrateVouchers(st){
   return n;
 }
 let S = null;
-/* 1.9.22: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
+/* 1.9.23: رأس مال سوا بقى بالموجب — أي يوم قديم متسجل بالسالب بيتقلب عشان الأرقام ماتتغيرش */
 function migrateSharedSign(st){
   if((st.v||0) >= 6) return false;
   ST_FOR_BRANCH = st;
@@ -1948,7 +1948,8 @@ const SIM_ORDER = [['سوا','سوا'],['جوى','جوي'],['موبايلى','م
 function monthReportData(ym){
   const rows = S.branches.map(b=>{
     const m = monthData(b.id, ym);
-    return { name:b.name, cap0:num(b.capital), capEnd:num(m.end), total:num(m.total),
+    const nm = (b.id === 'huawei') ? 'هواوي' : b.name;
+    return { name:nm, cap0:num(b.capital), capEnd:num(m.end), total:num(m.total),
              comm:num(m.comm), sal:num(m.sal), exp:num(m.exp), net:num(m.net), sim:m.sim || {} };
   });
   const t = { name:'الإجمالي', cap0:0, capEnd:0, total:0, comm:0, sal:0, exp:0, net:0, sim:{} };
@@ -1988,6 +1989,8 @@ function reportCanvas(data){
   };
 
   const drawTable = (cols, rows, totalRow, startY, headH, rowH, bodyFs, totalFs, headFs, getTotal, zeroLabel)=>{
+    const wsum = cols.reduce((a,c)=>a+c.w, 0);
+    cols = cols.map(c=>({ k:c.k, t:c.t, w:c.w/wsum }));
     let y = startY;
     g.fillStyle = '#1b1b1b'; g.fillRect(x0, y, tw, headH);
     let cx = x1;
@@ -2063,8 +2066,7 @@ function reportCanvas(data){
   drawTable(simCols, data.rows, data.total, y, 88, 70, 25, 27, 21,
             (r,k)=> k==='__tot' ? data.simTotal(r) : num((r.sim||{})[k]), '0');
 
-  g.fillStyle = '#999999'; g.font = '20px ' + FONT; g.textAlign = 'left';
-  g.fillText(String(data.year), 70, H-55);
+
   return cv;
 }
 function pdfFromCanvas(cv){
