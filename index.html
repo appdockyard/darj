@@ -303,10 +303,11 @@ tr.simrow th,tr.simrow td{background:var(--bg);padding:4px 3px;border-bottom:1px
   background:linear-gradient(to top,var(--bg) 60%,transparent);z-index:40}
 .fabbar .fab{flex:1;max-width:200px;border:1px solid var(--line);background:var(--card);color:var(--ink);
   border-radius:12px;padding:10px 8px;font:inherit;font-size:13px;font-weight:600}
-.sheetwrap{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:60;align-items:flex-end}
+.sheetwrap{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:60;align-items:flex-start}
 .sheetwrap.on{display:flex}
-.sheet{background:var(--card);width:100%;max-width:100vw;box-sizing:border-box;max-height:86vh;overflow:auto;
-  overflow-x:hidden;border-radius:18px 18px 0 0;padding:12px 10px 20px}
+.sheet{background:var(--card);width:100%;max-width:100vw;box-sizing:border-box;max-height:calc(100vh - 6px);max-height:calc(100dvh - 6px);
+  overflow:auto;overflow-x:hidden;border-radius:0 0 18px 18px;padding:12px 10px 26px;scroll-padding-bottom:160px;
+  -webkit-overflow-scrolling:touch}
 .sheet .shead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .sheet .shead h3{margin:0;font-size:15px}
 .sheet .x{border:0;background:transparent;font-size:18px;color:var(--muted);padding:4px 8px}
@@ -409,7 +410,7 @@ input[type=date]{font-family:inherit}
 <div class="toast" id="toast"></div>
 <script>
 /* ============ درج الشحن — تطبيق أوفلاين ============ */
-const APP_VERSION = '1.9.41';
+const APP_VERSION = '1.9.42';
 /* بصمة البيانات اللي جوه النسخة: لو اتغيّرت والجهاز لسه مافيهوش إدخال، بنحمّل الجديدة */
 const SEED_ID = 'seed-2026-12-29';
 const LS_KEY = 'darjalshahn.v1';
@@ -755,6 +756,7 @@ function fmt(n){
   const r = Math.round(n*100)/100;
   return r.toLocaleString('en-US',{maximumFractionDigits:2});
 }
+const fmtL = n => '\u200E' + fmt(n) + '\u200E';
 function fmtSigned(n){ const s = fmt(Math.abs(n)); return n>0 ? '\u200E+'+s : (n<0 ? '\u200E-'+s : s); }
 function todayISO(){ const d=new Date(); return iso(d); }
 function iso(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -1276,6 +1278,10 @@ const byId = id => document.getElementById(id);
 document.addEventListener('focusin', function(e){
   const el = e.target;
   if(el && (el.tagName==='INPUT' || el.tagName==='TEXTAREA')) el.style.setProperty('font-size','16px','important');
+  /* النافذة بتفتح من فوق، والخانة اللي بيتكتب فيها بتتزحلق لنص الشاشة فوق الكيبورد */
+  if(el && el.closest && el.closest('#sheetBody')){
+    setTimeout(function(){ try{ el.scrollIntoView({block:'center'}); }catch(err){} }, 300);
+  }
 });
 document.addEventListener('focusout', function(e){
   const el = e.target;
@@ -1902,7 +1908,20 @@ function renderDay(){
     </div>
   </details>`;
 
-  byId('view').innerHTML = head + walletCard + joCard + cashCard + simCard
+  const hwRows = (d.cust||[]).filter(r=>r.l==='هواوى');
+  const hwBal = hwRows.length ? hwRows.reduce((a,r)=>a+num(r.a),0) : num(sw.level);
+  const hwCard = (ui.bid==='phones') ? `
+  <details class="card" id="hwcard">
+    <summary class="chead" style="list-style:none"><h2>هواوى</h2>
+      <span class="jamt">رصيد هواوى عند هواتف <b>${fmtL(hwBal)}</b></span>
+      <span class="arw">‹</span></summary>
+    <div class="cbody">
+      <div class="resrow"><span>الحساب في العملاء</span><b>${fmtL(hwBal)}</b></div>
+      <div class="resrow"><span>مستوى الحساب</span><b>${fmtL(num(sw.level))}</b></div>
+    </div>
+  </details>` : '';
+
+  byId('view').innerHTML = head + walletCard + joCard + hwCard + cashCard + simCard
     + moveCard('cust') + moveCard('supp') + sharedCard + resultCard;
   updateDayNumbers();
 }
